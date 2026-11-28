@@ -237,6 +237,110 @@ jobs:
 
           exit $failed
 
+  sqlserver-tests:
+    name: SQL Server integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # B27: the integration tests in category SqlServer, against a throwaway SQL Server that exists only for this
+    # job. The password below is a CI-only test value for this container, not a real credential. Each test
+    # fixture creates and drops its own ems_t_/um_t_ databases on it.
+    env:
+      MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
+    services:
+      mssql:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
+        ports:
+          - 1433:1433
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Set up .NET 9
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 9.0.x
+
+      # Compile errors are also annotated by the setup-dotnet problem matcher.
+      - name: Restore and build EMS.API.IntegrationTests (Release)
+        run: |
+          set +e
+          project=EMS.API.IntegrationTests/EMS.API.IntegrationTests.csproj
+          dotnet restore "$project" > "$RUNNER_TEMP/tests-build.log" 2>&1 \
+            && dotnet build "$project" --configuration Release --no-restore >> "$RUNNER_TEMP/tests-build.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/tests-build.log"
+          if [ $status -ne 0 ]; then
+            grep -E "error [A-Z]+[0-9]+" "$RUNNER_TEMP/tests-build.log" | sort -u > "$RUNNER_TEMP/tests-build-errors.log"
+            [ -s "$RUNNER_TEMP/tests-build-errors.log" ] || cp "$RUNNER_TEMP/tests-build.log" "$RUNNER_TEMP/tests-build-errors.log"
+            bash .github/scripts/log-annotation.sh "EMS.API.IntegrationTests build failed" "$RUNNER_TEMP/tests-build-errors.log"
+            exit $status
+          fi
+
+      - name: Wait for SQL Server
+        run: |
+          sqlcmd=""
+          for attempt in $(seq 1 40); do
+            for path in /opt/mssql-tools18/bin/sqlcmd /opt/mssql-tools/bin/sqlcmd; do
+              if docker exec "${{ job.services.mssql.id }}" "$path" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -Q "SELECT 1" -b > /dev/null 2>&1; then
+                sqlcmd="$path"
+                break 2
+              fi
+            done
+            sleep 3
+          done
+          if [ -z "$sqlcmd" ]; then
+            docker logs "${{ job.services.mssql.id }}" > "$RUNNER_TEMP/mssql.log" 2>&1
+            bash .github/scripts/log-annotation.sh "SQL Server did not start" "$RUNNER_TEMP/mssql.log"
+            exit 1
+          fi
+          echo "SQLCMD_PATH=$sqlcmd" >> "$GITHUB_ENV"
+          echo "SQL Server is ready ($sqlcmd)."
+
+      # EMS_TEST_SQLSERVER is a server-level connection string; the fixtures name their own databases.
+      - name: Test (category SqlServer)
+        id: test
+        env:
+          EMS_TEST_SQLSERVER: Server=localhost,1433;User Id=sa;Password=${{ env.MSSQL_SA_PASSWORD }};TrustServerCertificate=True
+        run: >
+          dotnet test EMS.API.IntegrationTests/EMS.API.IntegrationTests.csproj
+          --configuration Release
+          --no-build
+          --filter "TestCategory=SqlServer"
+          --logger trx
+          --results-directory "${{ github.workspace }}/TestResults-SqlServer"
+
+      # --require-executed: the job fails if no SqlServer test ran or any was skipped.
+      - name: Report failed tests
+        if: ${{ always() && (steps.test.outcome == 'success' || steps.test.outcome == 'failure') }}
+        run: |
+          flag=""
+          if [ "${{ steps.test.outcome }}" = "failure" ]; then flag="--test-step-failed"; fi
+          python3 .github/scripts/report-trx-failures.py "${{ github.workspace }}/TestResults-SqlServer" --require-executed $flag
+
+      # A database a fixture could not drop is only a warning: the container is thrown away after the job.
+      - name: Check test databases were dropped
+        if: ${{ always() && steps.test.outcome != 'skipped' && env.SQLCMD_PATH != '' }}
+        run: |
+          left=$(docker exec "${{ job.services.mssql.id }}" "$SQLCMD_PATH" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
+            -b -h -1 -W -Q "SET NOCOUNT ON; SELECT name FROM sys.databases WHERE name LIKE 'ems[_]t[_]%' OR name LIKE 'um[_]t[_]%' ORDER BY name;" | tr -d '\r')
+          if [ -n "$left" ]; then
+            echo "::warning title=Test databases left behind::${left//$'\n'/'%0A'}"
+          else
+            echo "::notice title=Test databases::Every ems_t_/um_t_ test database was dropped."
+          fi
+
+      - name: Upload test results
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v6
+        with:
+          name: dotnet-test-results-sqlserver
+          path: TestResults-SqlServer/**/*.trx
+          retention-days: 7
+          if-no-files-found: ignore
+
   frontend:
     name: Frontend lint, test and build
     runs-on: ubuntu-latest

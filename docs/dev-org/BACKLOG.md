@@ -185,6 +185,7 @@ Depends-on: B11
 Sources: C4, C16
 Goal: Each accrual run adds leave again, even for a period already accrued. Record each completed run by organisation, leave type and period, unique per period, so a repeat run adds nothing and says so. Add a concurrency check to leave balances so an approval and an accrual at the same moment cannot overwrite each other. Load balances in one query instead of one per employee.
 Acceptance:
+- (Reviewer 2026-11-28) Prove the balance clash on SQL Server with the B27 one-shot clash pattern (generalise the interceptor from leave requests to leave balances).
 - (Reviewer 2026-11-27) Year resets get the same protection: one recorded run per organisation and leave-year start, so repeating a reset does nothing, using the same clash protection as accrual.
 - Running accrual twice for the same period changes balances only once; the second run reports "already accrued".
 - Simultaneous updates to the same balance produce a clear conflict, not a lost update.
@@ -200,6 +201,7 @@ Depends-on: B05
 Sources: C7
 Goal: Add progressive lockout in User Management: after a set number of failed sign-ins, the account is locked for a short, growing period. A successful sign-in or password reset clears the count. The login screen explains the lockout without revealing whether the email exists.
 Acceptance:
+- (Reviewer 2026-11-28) The SQL Server fixture can add interceptors to the User Management database as well, if lockout tests need one.
 - (Reviewer 2026-11-21) Per-email sign-in and forgot-password limits count only failed attempts, keyed per email and address, so nobody can keep a known user (e.g. the admin) locked out by spamming their email.
 - (Reviewer 2026-11-21) Sign-in and forgot-password take the same time whether or not the email exists (dummy password check for unknown users; reset email sent in the background).
 - After the configured number of failures, sign-in is refused for the lockout period even with the right password.
@@ -356,6 +358,7 @@ Depends-on: B02
 Sources: Reviewer 2026-11-18 (B02 review)
 Goal: The dotnet-ef version is set separately in the CI workflow from the SDK and about 20 EF package references, so the .NET 10 upgrade (B21) could leave them out of step. Add a local tool manifest (`.config/dotnet-tools.json`) used by CI and developers, and note in B21 that the SDK, EF packages and tool manifest move together.
 Acceptance:
+- (Reviewer 2026-11-28) Pin the SQL Server image tag (currently 2022-latest) in both CI jobs.
 - CI restores dotnet-ef from the tool manifest, not a hard-coded global install, and stays green.
 - README explains `dotnet tool restore`.
 
@@ -384,7 +387,8 @@ Acceptance:
 - Tests never write inside the repository folders.
 
 ## B27 — Optional SQL Server test database for checks InMemory can't make
-Status: Todo
+Status: Done
+Done-note: 2026-11-28 feature/b27-sqlserver-test-fixture
 Risk: Low
 Areas: backend, ci
 Depends-on: B03
@@ -510,6 +514,7 @@ Depends-on: B27
 Sources: Reviewer 2026-11-23 (B07 review)
 Goal: Two check-ins sent at the same moment can create two open sessions for one person. Add a database rule (filtered unique index on employee + open session) and turn the clash into a clear 'already checked in' response.
 Acceptance:
+- (Reviewer 2026-11-28) Prove "two check-ins at once" with the B27 one-shot clash pattern rather than racing two real requests (see the integration test README).
 - Two simultaneous check-ins create exactly one open session (proved on the SQL Server test database from B27).
 - The second caller gets a clear 409 message.
 

@@ -35,13 +35,10 @@ public static class TestSeed
     /// </summary>
     internal static async Task SeedAsync(IServiceProvider rootServices, CancellationToken cancellationToken = default)
     {
-        var rbacSeed = ActivatorUtilities.CreateInstance<EmsRbacSeedHostedService>(rootServices);
-        await rbacSeed.StartAsync(cancellationToken);
+        await RunRbacSeedAsync(rootServices, cancellationToken);
 
         using var scope = rootServices.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        await EnsureAdminRightsSeededAsync(db, cancellationToken);
 
         db.Organizations.Add(new Organization { Id = O1.Id, Name = O1.Name, IsActive = true });
         db.Employees.Add(NewEmployee(M1, managerId: null));
@@ -62,6 +59,20 @@ public static class TestSeed
         await db.SaveChangesAsync(cancellationToken);
 
         await EnsureEmployeeRoleHasNoRightsAsync(db, cancellationToken);
+    }
+
+    /// <summary>
+    /// Runs the real <see cref="EmsRbacSeedHostedService"/> once and checks that it created the menus and ADMIN rights.
+    /// Adds no rows of its own, so it is also safe on SQL Server (see <see cref="SqlServerTestFixture"/>).
+    /// </summary>
+    internal static async Task RunRbacSeedAsync(IServiceProvider rootServices, CancellationToken cancellationToken = default)
+    {
+        var rbacSeed = ActivatorUtilities.CreateInstance<EmsRbacSeedHostedService>(rootServices);
+        await rbacSeed.StartAsync(cancellationToken);
+
+        using var scope = rootServices.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await EnsureAdminRightsSeededAsync(db, cancellationToken);
     }
 
     private static Employee NewEmployee(SeededEmployee seeded, int? managerId)

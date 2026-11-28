@@ -1,6 +1,6 @@
 namespace EMS.API.IntegrationTests.Harness;
 
 /// <summary>
-/// An organisation created by <see cref="TestSeed"/>. Refer to it through <see cref="TestSeed"/>, never by number.
+/// An organisation created by <see cref="TestSeed"/> or <see cref="SqlServerSeed"/>. Refer to it by name, never by number.
 /// </summary>
 public sealed record SeededOrganization(string Label, int Id, string Name);

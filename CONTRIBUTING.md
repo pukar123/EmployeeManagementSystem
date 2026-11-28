@@ -78,5 +78,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs on every push and every pull re
 - **Frontend lint, test and build**: `npm ci`, `npm run lint`, `npm test` and `npm run build` in `ems-web` (Node 20). Lint errors, failed tests and build errors show as annotations.
 
 - **Database migrations check**: builds `EMS.API` (Release), then with `dotnet-ef` 9.0.4 runs `dotnet ef migrations has-pending-model-changes` (the EF model must match the latest migration snapshot) and applies every EMS migration to a new, empty SQL Server 2022 database in a throwaway service container. It then checks the `org.LeaveRequests` decision columns, that `__EFMigrationsHistory` has one row per migration ending with the newest one, and that the `[emp].[_UmLegacyDropApproved]` marker does **not** exist. CI never creates that marker.
+- **SQL Server integration tests**: builds `EMS.API.IntegrationTests` (Release) and runs only the `SqlServer`-category tests against a throwaway SQL Server 2022 service container (`EMS_TEST_SQLSERVER` is set in the job). Each fixture migrates and drops its own databases. Failed tests show as annotations, and the job fails if no SqlServer test ran or any was skipped. See `EMS.API.IntegrationTests/README.md`, "SQL Server tests".
 
-All three checks must be green before a pull request is merged into `development`.
+All four checks must be green before a pull request is merged into `development`.

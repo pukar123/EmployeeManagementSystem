@@ -10,7 +10,7 @@ Real (production registrations): token issuing (`IJwtTokenService`), bearer toke
 
 Swapped for tests only (`Harness/EmsApiFactory.cs`):
 
-- both databases use EF Core InMemory, with a new database for each test fixture;
+- both databases use EF Core InMemory, with a new database for each test fixture (the SQL Server fixtures use real databases instead, see [SQL Server tests](#sql-server-tests));
 - background and seed hosted services are removed (the harness runs the RBAC seed itself);
 - Mongo logging is turned off and email goes to a no-op sender;
 - the host runs in the `Testing` environment with a test-only signing key;
@@ -40,12 +40,18 @@ The auth rate limits (`AuthRateLimiting`) are on, with production defaults, in e
 | `Auth/OtherAuthEndpointLimitTests.cs` | B05: per-IP limits for forgot-password, refresh, reset-password and invitation acceptance (2 each in this host). |
 | `Auth/RateLimitingDisabledTests.cs` | B05: `AuthRateLimiting:Enabled = false` turns every limit off. |
 | `Auth/AuthRequestSizeTests.cs` | B05 review: a body over 16 KB on any anonymous auth action gets 413; normal bodies are unaffected. |
+| `SqlServer/SqlServerHarnessTests.cs` | B27-01 (SQL Server): both test databases exist, every EMS and User Management migration is applied (none pending), and the RBAC seed ran. |
+| `SqlServer/LeaveConcurrencyTests.cs` | B27-02 to B27-04 (SQL Server): a stale second save of a leave request throws `DbUpdateConcurrencyException` and the first change and a new `RowVersion` are kept; an approve that meets a test-only one-shot clash (`SqlServer/LeaveRequestClashInterceptor.cs`) returns 409 with the conflict message and saves neither the status nor the balance deduction; the same approve without the clash returns 200 and deducts the balance. |
+| `SqlServer/DocumentLinkTests.cs` | B27-05 and B27-06 (SQL Server, B09 regression): editing a document with the same owner keeps exactly one active `EmployeeDocuments` row; owner A to B and back to A leaves one row per employee, A active and B retired. |
+| `SqlServer/SignInEmailCaseTests.cs` | B27-07 and B27-08 (SQL Server, base for B13): sign-in with a differently cased email returns 200 for the seeded user; a `NormalizedEmail` that differs only in case is refused by the unique index, and a different-case `==` query finds the existing row. |
 
 ## Running
 
 ```
 dotnet test EMS.API.IntegrationTests
 ```
+
+Without `EMS_TEST_SQLSERVER` the SQL Server fixtures are reported as skipped; everything else runs on InMemory. See [SQL Server tests](#sql-server-tests).
 
 ## Adding a case
 
@@ -132,4 +138,46 @@ Self-registration is off by default, so never create test users through `/api/au
 - **Cases that change data create their own rows.** All tests in a fixture share one database, and the starting cases only read. If a case creates, updates or deletes something, it adds the rows it needs first (or lives in its own fixture class deriving from `AccessTestFixture`, which gets its own database). Never change the shared seed rows.
 - **Do not run fixtures in parallel.** `Program.cs` sets the static Serilog logger.
 - **Files stay in the factory's temporary folders.** Documents and leave attachments live under `Factory.PrivateRootPath` (the host's `Storage:PrivateRoot`); public files under `Factory.WebRootPath`. Plant or check files only there, never in the repository. Both folders are deleted when the factory is disposed; `LeaveAccessTests` also deletes its request folders in `[OneTimeTearDown]`.
-- **Know what InMemory cannot do.** It has no real transactions, no filtered unique indexes, no generated `rowversion`, and no raw SQL (for example employee number allocation). Cases that depend on those are outside this harness; note them rather than forcing them through. For leave: `LeaveRequest.RowVersion` is never generated, so there are no 409 concurrency cases; a refused upload's "no file left" check relies on the API checking access before it stores the file, not on a rollback.
+- **Know what InMemory cannot do.** Cases that need a real database (clash protection, unique indexes, case-insensitive matching, rollbacks) belong in a SQL Server fixture; see [SQL Server tests](#sql-server-tests). Do not force them through InMemory.
+
+## SQL Server tests
+
+A few rules only a real SQL Server checks. These fixtures (folder `SqlServer/`, category `SqlServer`) run against SQL Server 2022 and are skipped unless `EMS_TEST_SQLSERVER` is set (B27).
+
+### What InMemory does not do
+
+- No real transactions or rollbacks.
+- `rowversion` is never generated, so there are no concurrency conflicts.
+- Unique indexes (including filtered ones) are not enforced.
+- Foreign keys and delete behaviour are not enforced.
+- String comparison is ordinal (case-sensitive), where SQL Server's default collation (`SQL_Latin1_General_CP1_CI_AS`) is case-insensitive.
+- No raw SQL or sequences (for example employee number allocation).
+- Migrations are not applied: the schema comes from the model, not the migrations.
+
+### When to use the SQL Server fixture
+
+When a test depends on any item above: clash protection (B12 balances), unique rules (B09 document links, B37 one open attendance session), case-insensitive lookups (B13 lockout per email), or rollbacks.
+
+### How
+
+- Derive from `Harness/SqlServerTestFixture.cs` (itself an `AccessTestFixture`, so `ExpectStatusAsync`, `Case`, `ParseJson` and the `Factory` helpers work the same). It is `[Category("SqlServer")]` and `[NonParallelizable]`; derived fixtures inherit both.
+- Each fixture gets two new databases on the server, `ems_t_{guid}` (EMS) and `um_t_{guid}` (User Management). They are created by applying every migration with `MigrateAsync` (User Management first, then EMS), then the real RBAC seed runs. Both are dropped after the fixture; a failed drop is only a warning.
+- **Seed your own rows and let the database assign ids.** Use `Seed` (`Harness/SqlServerSeed.cs`) in the fixture's `[OneTimeSetUp]`: it adds organisations, employees (linked to a fresh user id, so `TestUsers.LinkedTo(employee, ...)` works), menus for role keys, leave types, balances, requests, document types, documents and User Management users, and returns their ids. Never use `TestSeed` or explicit ids: they are identity columns on SQL Server.
+- Keep cases deterministic: no "send two requests at once and hope". For a clash, override `CreateAppInterceptors` with a test-only one-shot interceptor, as `LeaveConcurrencyTests` does.
+- If `EMS_TEST_SQLSERVER` is set but the server cannot be reached or a migration fails, every test in the fixture fails (never skips) with the name of the failed step. Connection strings and the password are never written to the output.
+
+### Run locally
+
+Start a SQL Server 2022 container, set `EMS_TEST_SQLSERVER` to a server-level connection string (any database name in it is ignored), and run only these tests:
+
+```
+docker run -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD=<your-local-password> -p 1433:1433 -d mcr.microsoft.com/mssql/server:2022-latest
+export EMS_TEST_SQLSERVER="Server=localhost,1433;User Id=sa;Password=<your-local-password>;TrustServerCertificate=True"
+dotnet test EMS.API.IntegrationTests --filter TestCategory=SqlServer
+```
+
+(PowerShell: `$env:EMS_TEST_SQLSERVER = "..."`.) Set the variable in your shell only, never in `appsettings*.json` or any committed file. Without it these tests are skipped. A run that is killed can leave `ems_t_...` / `um_t_...` databases behind; drop them by name (`DROP DATABASE [ems_t_...]`).
+
+### CI
+
+The job **SQL Server integration tests** builds this project, starts its own SQL Server 2022 service container (CI-only throwaway password in the workflow) and runs `dotnet test --filter "TestCategory=SqlServer"`. Failed tests show as annotations, the TRX is kept as the `dotnet-test-results-sqlserver` artifact, and the job fails if no SqlServer test ran or any was skipped. It then warns if a test database was left behind. The `Backend build and test` job still runs these fixtures without the variable, so there they are skipped.
