@@ -23,7 +23,8 @@ namespace EMS.API.IntegrationTests.Harness;
 /// <summary>
 /// Starts the real EMS.API in memory for access tests.
 /// Sign-in, the global "must be signed in" rule, the AdminAccess policy and the EMS access services
-/// are the production registrations. Only these are swapped: both databases (EF Core InMemory),
+/// are the production registrations. Only these are swapped: both databases (EF Core InMemory by default, or the
+/// fixture's own SQL Server databases when <see cref="SqlServerDatabaseOptions"/> is given, see <see cref="SqlServerTestFixture"/>),
 /// the background/seed hosted services, Mongo logging (turned off by setting) and the email sender.
 /// The real role sync service is wrapped (not replaced) by a recorder, see <see cref="RoleSyncRecorder"/>.
 /// A test-only startup filter lets a request choose its client IP (<see cref="TestClientIpStartupFilter"/>),
@@ -56,15 +57,21 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
     private readonly string _appDatabaseName = $"ems-access-tests-{Guid.NewGuid():N}";
     private readonly string _userManagementDatabaseName = $"um-access-tests-{Guid.NewGuid():N}";
     private readonly IReadOnlyDictionary<string, string?> _settings;
+    private readonly SqlServerDatabaseOptions? _sqlServer;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"ems-tests-{Guid.NewGuid():N}");
 
     /// <param name="settings">
     /// Extra host settings for this host only, applied after the harness defaults
     /// (for example low <c>AuthRateLimiting</c> limits for a rate-limit fixture).
     /// </param>
-    public EmsApiFactory(IReadOnlyDictionary<string, string?>? settings = null)
+    /// <param name="sqlServer">
+    /// When given, both DbContexts use these SQL Server databases (B27) instead of InMemory. The factory never creates,
+    /// migrates or seeds them: <see cref="SqlServerTestFixture"/> does that, and <see cref="InitialiseAsync"/> must not be called.
+    /// </param>
+    public EmsApiFactory(IReadOnlyDictionary<string, string?>? settings = null, SqlServerDatabaseOptions? sqlServer = null)
     {
         _settings = settings ?? new Dictionary<string, string?>();
+        _sqlServer = sqlServer;
         WebRootPath = Path.Combine(_tempRoot, "wwwroot");
         PrivateRootPath = Path.Combine(_tempRoot, "private");
         Directory.CreateDirectory(WebRootPath);
@@ -80,6 +87,9 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
     /// <summary>Starts the host and seeds <see cref="TestSeed"/>. Call once per fixture.</summary>
     public async Task InitialiseAsync(CancellationToken cancellationToken = default)
     {
+        if (_sqlServer is not null)
+            throw new InvalidOperationException("TestSeed uses explicit ids and cannot seed SQL Server; use SqlServerSeed.");
+
         await TestSeed.SeedAsync(Services, cancellationToken);
     }
 
@@ -173,7 +183,11 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         builder.ConfigureTestServices(services =>
         {
             RemoveHostedServices(services);
-            UseInMemoryDatabases(services);
+            RemoveDatabaseRegistrations(services);
+            if (_sqlServer is null)
+                UseInMemoryDatabases(services);
+            else
+                UseSqlServerDatabases(services, _sqlServer);
 
             services.RemoveAll<IEmailSender>();
             services.AddSingleton<IEmailSender, NoOpEmailSender>();
@@ -225,7 +239,7 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
             sp.GetRequiredService<RoleSyncRecorder>()));
     }
 
-    private void UseInMemoryDatabases(IServiceCollection services)
+    private static void RemoveDatabaseRegistrations(IServiceCollection services)
     {
         // Both the options and EF Core 9's options-configuration registrations must go, or EF Core
         // reports that two database providers are registered.
@@ -233,7 +247,10 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();
         services.RemoveAll<DbContextOptions<UserManagementDbContext>>();
         services.RemoveAll<IDbContextOptionsConfiguration<UserManagementDbContext>>();
+    }
 
+    private void UseInMemoryDatabases(IServiceCollection services)
+    {
         services.AddDbContext<AppDbContext>((sp, options) => options
             .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>())
             .UseInMemoryDatabase(_appDatabaseName)
@@ -242,6 +259,23 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         services.AddDbContext<UserManagementDbContext>(options => options
             .UseInMemoryDatabase(_userManagementDatabaseName)
             .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning)));
+    }
+
+    private static void UseSqlServerDatabases(IServiceCollection services, SqlServerDatabaseOptions sqlServer)
+    {
+        // Mirrors Program.cs (AppDbContext with the audit interceptor) and UserManagementServiceCollectionExtensions
+        // (UserManagementDbContext), each with its own migrations assembly. No InMemory warning suppression here.
+        services.AddDbContext<AppDbContext>((sp, options) => options
+            .AddInterceptors(sp.GetRequiredService<AuditSaveChangesInterceptor>())
+            .AddInterceptors(sqlServer.AppInterceptors)
+            .UseSqlServer(
+                sqlServer.AppConnectionString,
+                sql => sql.MigrationsAssembly(typeof(AppDbContext).Assembly.GetName().Name!)));
+
+        services.AddDbContext<UserManagementDbContext>(options => options
+            .UseSqlServer(
+                sqlServer.UserManagementConnectionString,
+                sql => sql.MigrationsAssembly(typeof(UserManagementDbContext).Assembly.GetName().Name!)));
     }
 
     private string CreateTrustedAccessToken(TestUser user)

@@ -29,8 +29,7 @@ public abstract class AccessTestFixture
     [OneTimeSetUp]
     public async Task StartApiAsync()
     {
-        _factory = new EmsApiFactory(HostSettings);
-        await _factory.InitialiseAsync();
+        _factory = await StartFactoryAsync();
     }
 
     [OneTimeTearDown]
@@ -38,7 +37,23 @@ public abstract class AccessTestFixture
     {
         if (_factory is not null)
             await _factory.DisposeAsync();
+
+        await AfterApiStoppedAsync();
     }
+
+    /// <summary>
+    /// Creates and seeds this fixture's API. The default is an InMemory host seeded with <see cref="TestSeed"/>.
+    /// <see cref="SqlServerTestFixture"/> overrides it to use real SQL Server databases instead.
+    /// </summary>
+    protected virtual async Task<EmsApiFactory> StartFactoryAsync()
+    {
+        var factory = new EmsApiFactory(HostSettings);
+        await factory.InitialiseAsync();
+        return factory;
+    }
+
+    /// <summary>Runs after the API has been disposed (also when start-up failed), e.g. to drop test databases.</summary>
+    protected virtual Task AfterApiStoppedAsync() => Task.CompletedTask;
 
     /// <summary>
     /// Sends the request as <paramref name="user"/> and asserts the status code.
