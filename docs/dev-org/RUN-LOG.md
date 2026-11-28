@@ -156,3 +156,16 @@
 - PR: see the B11 pull request into development
 - Needs the CEO: if you have a database that has been through a leave-year reset, follow docs/leave-year-reset-correction.md before the next reset; delete throwaway branches `probe/b01-ci-failure`, `probe/b02-pending-model`, `probe/b03-failing-case` on GitHub.
 
+## 2026-11-28 — B27 Optional SQL Server test database for checks InMemory can't make
+- Outcome: Done (run before B12, as the approved backlog says, so B12's clash protection can be proven on a real database)
+- What changed:
+  - EMS's tests normally use a pretend in-memory database, which ignores some real database rules (clash protection, unique rules, case-insensitive matching). There is now a fourth automatic GitHub check, "SQL Server integration tests", that runs selected tests against a real SQL Server.
+  - Each test group gets its own freshly built pair of databases, which are deleted afterwards. Local runs and the other checks are unchanged.
+  - First tests prove: two people saving the same leave request at once get a clear conflict and nothing is lost; editing a document no longer breaks on a real database (the B09 fix); signing in works whatever letter case the email is typed in, and duplicate emails differing only by case are refused.
+  - The test guide explains the in-memory limits and when to use the real-database tests.
+- Risk: Low (auto)
+- Tests: all four GitHub checks green; the new check ran 8 of 8 tests (about 80 seconds, alongside the others). The Tester also broke the check on purpose four ways (wrong password, unreachable server, no tests matched, setting missing) and each failed loudly with a clear message and no passwords shown.
+- Reviewer: strengths — well isolated, can't go green with nothing run, realistic clash test. No Medium or worse issues. Small notes folded into B12, B13, B24 and B37.
+- PR: see the B27 pull request into development
+- Needs the CEO: delete throwaway branches `probe/b01-ci-failure`, `probe/b02-pending-model`, `probe/b03-failing-case` and `probe/b27-misconfigured` on GitHub.
+
