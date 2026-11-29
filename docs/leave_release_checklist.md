@@ -21,6 +21,8 @@ Use this checklist before releasing the non-workflow leave module.
 - [x] Leave-year reset endpoint executes successfully.
 - [ ] Before the next leave-year reset, run the check in [leave-year reset correction](leave-year-reset-correction.md) and correct any balances a pre-B11 reset doubled.
 - [x] Bulk import returns row-level outcomes.
+- [ ] **B12 deploy:** after deploying B12 and before the next accrual run or leave-year reset, either skip accrual until the next period starts, or run the one-off backfill in [leave accrual runs backfill](leave-accrual-runs-backfill.md). Without one of these, the first run after the deploy accrues again any period already accrued before the deploy, and repeats any year reset already done.
+- [ ] B12 behaviour changes to tell leave admins about: running accrual or a reset again for the same period is now a 200 that changes nothing ("Already accrued for …"). A Yearly rule accrues once per calendar year, not on every run. When two rules for one leave type are in effect, only the one with the latest effective-from date is applied. A balance changed at the same moment as an approval, cancellation, accrual or reset now gives a 409 "please try again", and nothing is saved.
 
 ## Frontend
 

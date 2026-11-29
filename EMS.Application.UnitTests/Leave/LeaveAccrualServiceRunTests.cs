@@ -379,6 +379,39 @@ public class LeaveAccrualServiceRunTests
         Assert.That(ex!.Message, Is.EqualTo(expected));
     }
 
+    [TestCase("The INSERT statement conflicted with the FOREIGN KEY constraint \"FK_LeaveAccrualRuns_LeaveTypes_LeaveTypeId\".",
+        TestName = "U10 foreign key failure is not a 409")]
+    [TestCase("The INSERT statement conflicted with the CHECK constraint \"CK_LeaveAccrualRuns_PeriodOrder\".",
+        TestName = "U10 check constraint failure is not a 409")]
+    [TestCase("String or binary data would be truncated.", TestName = "U10 truncation is not a 409")]
+    public void U10_AccrualSave_UnknownDbUpdateException_IsNotTurnedInto409(string innerMessage)
+    {
+        // Review C3: only known clashes become the retryable 409; anything else propagates (500 in the API).
+        AddEmployee(101);
+        AddRule(1, AnnualLeaveTypeId, AccrualFrequency.Monthly, rate: 1m);
+        var original = new DbUpdateException("An error occurred while saving the entity changes.", new InvalidOperationException(innerMessage));
+        _balanceRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(original);
+
+        var ex = Assert.ThrowsAsync<DbUpdateException>(() => CreateSut().RunAccrualAsync(AccrualRequest(Nov20)));
+
+        Assert.That(ex, Is.SameAs(original));
+    }
+
+    [Test]
+    public void U15_YearResetSave_UnknownDbUpdateException_IsNotTurnedInto409()
+    {
+        AddBalance(101, AnnualLeaveTypeId, accrued: 20m);
+        var original = new DbUpdateException(
+            "An error occurred while saving the entity changes.",
+            new InvalidOperationException("Arithmetic overflow error converting numeric to data type numeric."));
+        _balanceRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).ThrowsAsync(original);
+
+        var ex = Assert.ThrowsAsync<DbUpdateException>(() =>
+            CreateSut().RunLeaveYearResetAsync(ResetRequest(Utc(2027, 7, 1))));
+
+        Assert.That(ex, Is.SameAs(original));
+    }
+
     // ---------- Year reset ----------
 
     [Test]

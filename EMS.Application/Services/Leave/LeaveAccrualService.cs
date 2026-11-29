@@ -352,11 +352,14 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             // Another run for the same period saved its record first (the filtered unique index refused this one).
             throw new BusinessRuleException(collisionMessage);
         }
-        catch (DbUpdateException)
+        catch (DbUpdateException ex) when (NamesIndex(ex, LeaveBalanceConfiguration.EmployeeLeaveTypeIndexName))
         {
-            // For example two runs creating the same new balance (unique employee + leave type index).
+            // Two runs created the same new balance at the same moment (unique employee + leave type index).
             throw new BusinessRuleException(LeaveAccrualMessages.BalanceConflict);
         }
+
+        // Any other DbUpdateException (foreign key, check constraint, truncation, overflow) is a real fault, not a
+        // clash: it is not turned into a "run it again" 409 and reaches the API as a 500, where it is logged.
     }
 
     private static bool NamesIndex(Exception exception, string indexName)
