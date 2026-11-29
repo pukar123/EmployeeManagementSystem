@@ -216,10 +216,12 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
         {
             await _leaveRequestRepository.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex)
         {
-            // RowVersion mismatch: someone else decided, edited or cancelled first. Nothing was saved.
-            throw new BusinessRuleException(LeaveApprovalMessages.ConcurrencyConflict);
+            // RowVersion mismatch: someone else decided, edited or cancelled the request first, or changed the
+            // balance (for example an accrual run, B12). Nothing was saved.
+            throw new BusinessRuleException(
+                LeaveApprovalMessages.ForConcurrencyConflict(ex.Entries.Select(entry => entry.Entity)));
         }
     }
 

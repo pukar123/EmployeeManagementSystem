@@ -169,3 +169,17 @@
 - PR: see the B27 pull request into development
 - Needs the CEO: delete throwaway branches `probe/b01-ci-failure`, `probe/b02-pending-model`, `probe/b03-failing-case` and `probe/b27-misconfigured` on GitHub.
 
+## 2026-11-29 — B12 Accrual can run only once per period; protect balances from collisions
+- Outcome: Done (2 build rounds)
+- What changed:
+  - Each leave accrual run used to add leave again, even for a period already done. EMS now records every completed accrual (per organisation, leave type and period) and every year reset (per organisation and leave year). Repeating one changes nothing and says "already accrued" or "already reset".
+  - Leave balances now have clash protection: if an approval, a cancellation, an accrual and a reset touch the same balance at once, one wins and the other gets a clear "please try again" instead of silently overwriting. Other unexpected database errors are no longer disguised as "try again".
+  - Balances for a run are loaded in one database query instead of one per employee.
+  - Behaviour changes: yearly rules now add leave once per year (before, every run added a full year's amount); if two rules apply to one leave type, only the newest counts; an older reset date or an accrual before the latest reset is refused.
+  - Database change: a new runs table and a clash-protection column on leave balances (applied and checked automatically on GitHub).
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all four GitHub checks green: 896 .NET tests passed plus all 17 real SQL Server tests (9 new, proving the duplicate-run rule and the balance clash on a real database); migrations apply cleanly with no pending changes.
+- Reviewer: strengths — the run record and clash protection are correct on SQL Server and genuinely proven. Two problems introduced were fixed before merge: the first run after this update could add a period again if it was already accrued before the update (now covered by a release note and a safe one-off script, docs/leave-accrual-runs-backfill.md), and every database error had been reported as "try again". Remaining: people hired after a period has run miss that period (added to B17); yearly amounts are still prorated by the month (new task B42, High); smaller notes added to B19, B33 and B36.
+- PR: see the B12 pull request into development
+- Needs the CEO: when you deploy this, before the next accrual either skip accrual until next month or follow docs/leave-accrual-runs-backfill.md once; delete throwaway branches `probe/b01-ci-failure`, `probe/b02-pending-model`, `probe/b03-failing-case`, `probe/b27-misconfigured` on GitHub.
+

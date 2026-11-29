@@ -178,7 +178,8 @@ Acceptance:
 - A note explains how to check and correct any balances affected in an existing database (no automatic data change).
 
 ## B12 — Accrual can run only once per period; protect balances from collisions
-Status: Todo
+Status: Done
+Done-note: 2026-11-29 feature/b12-accrual-once-per-period
 Risk: High
 Areas: backend, migration
 Depends-on: B11
@@ -264,6 +265,7 @@ Depends-on: B12
 Sources: Idea 8, C4, D1
 Goal: Record every change to a leave balance as a dated entry: opening balance, accrual for a period, leave taken on approval, refund on cancellation, carry-forward and reset. Each entry says what caused it and the rule and inputs used. For now the stored balance is kept and updated alongside the entries, and a check confirms both agree. Existing balances get a single "opening" entry so the history starts from today.
 Acceptance:
+- (Reviewer 2026-11-29) Employees hired or reactivated after a period has been accrued get that period (prorated) on their own, instead of missing it because the run record is per leave type.
 - (Reviewer 2026-11-27) A year reset is recorded as a carry-forward entry (not an opening entry), leave above the cap or a deficit is recorded as a "forfeit" entry, and the backfill flags any balance that still looks doubled (see docs/leave-year-reset-correction.md).
 - Approval, cancellation, accrual and year reset each write a ledger entry in the same save as the balance change.
 - The sum of entries equals the stored balance for every employee and leave type; a check reports any difference.
@@ -294,6 +296,7 @@ Depends-on: B18
 Sources: Idea 8, inventory 1.7 gap
 Goal: Today a balance can only change through accrual runs. Let leave admins set an opening balance or make an adjustment, always with a written reason, recorded as a ledger entry and in the audit trail. Adjustments cannot be edited or deleted; a mistake is fixed with a reversing adjustment.
 Acceptance:
+- (Reviewer 2026-11-29) Admins can void a wrong accrual or reset run with a reason, so the period can be run again correctly.
 - Leave admins can add an opening balance or adjustment with a required reason; others get 403.
 - The entry appears in the "Why this balance?" view with the reason.
 - Entries cannot be edited or deleted; a reversal entry is offered instead.
@@ -466,6 +469,7 @@ Depends-on: B06
 Sources: Reviewer 2026-11-22 (B06 review)
 Goal: Since B06 a role given the `leave.admin` menu counts as a leave admin, but nothing limits that person to their own organisation: they can run accrual or year reset, edit leave types and see the summary and any employee's leave across organisations. Scope leave-admin actions to the caller's linked employee's organisation (full admins keep cross-organisation access).
 Acceptance:
+- (Reviewer 2026-11-29) The accrual balance query also filters by organisation.
 - (Reviewer 2026-11-25) Document admins (roles given the `documents.admin` menu) are limited to their own organisation too.
 - (Reviewer 2026-11-23) The same organisation limit applies to attendance admins (roles given the `attendance.admin` menu): manual entries, acting for others, reports and exports stay within their own organisation.
 - A non-admin leave admin gets 403 for another organisation's leave operations, types, summary and employees' leave.
@@ -502,6 +506,7 @@ Depends-on: B07
 Sources: Reviewer 2026-11-23 (B07 review)
 Goal: Attendance work dates and the 'late' rule use UTC, so a morning check-in in Sydney is recorded on the previous day and 'late after 09:15' is measured in UTC, so effectively nobody is ever late. Store an organisation time zone (default Australia/Sydney), compute work dates, lateness and daily/period summaries in that zone, and show local times in the app.
 Acceptance:
+- (Reviewer 2026-11-29) Accrual periods use the organisation's time zone, not the UTC date.
 - A 08:30 Sydney check-in is dated that Sydney day and is on time; 09:30 is late.
 - Summaries and exports group by local date.
 - Daylight-saving changes are handled (tests on both sides of the change).
@@ -564,4 +569,16 @@ Acceptance:
 - Document types have a restricted flag, editable by document admins.
 - A manager gets the document listed without a download link and 403 on download for restricted types; non-restricted types work as today.
 - Employees and document admins are unaffected; tests cover each case.
+
+## B42 — Correct accrual amounts for each period type
+Status: Todo
+Risk: High
+Areas: backend
+Depends-on: B12
+Sources: Reviewer 2026-11-29 (B12 review)
+Goal: Yearly accrual rules are still prorated by the number of days in the month the run happens, and since B12 a yearly rule runs only once a year, so that result is permanent. Switching a rule's frequency can also skip a year. Make the amount added match the period: a full yearly amount once per leave year (prorated only for people who started or left part-way), monthly amounts per month, and handle frequency changes without skipping or doubling.
+Acceptance:
+- Worked examples for monthly and yearly rules, full-year and part-year employees, give the expected amounts.
+- Changing a rule from monthly to yearly (and back) mid-year neither skips nor doubles leave.
+- Unit tests cover each example; existing B12 run-record behaviour is unchanged.
 

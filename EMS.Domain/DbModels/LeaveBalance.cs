@@ -15,6 +15,12 @@ public class LeaveBalance
     public DateTime CreatedAtUtc { get; set; }
     public DateTime UpdatedAtUtc { get; set; }
 
+    /// <summary>
+    /// Optimistic concurrency token (SQL Server rowversion), same pattern as LeaveRequest (B12). Every save that
+    /// changes a balance fails with a concurrency error if someone else changed the row first.
+    /// </summary>
+    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+
     public Organization Organization { get; set; } = null!;
     public Employee Employee { get; set; } = null!;
     public LeaveType LeaveType { get; set; } = null!;

@@ -166,7 +166,7 @@ public class LeaveRequestsController : ControllerBase
         if (LeaveApprovalMessages.IsAccessDenied(ex.Message))
             return StatusCode(StatusCodes.Status403Forbidden, new { message = ex.Message });
 
-        if (string.Equals(ex.Message, LeaveApprovalMessages.ConcurrencyConflict, StringComparison.Ordinal))
+        if (LeaveApprovalMessages.IsConflict(ex.Message))
             return Conflict(new { message = ex.Message });
 
         if (ex.Message.Contains("not found", StringComparison.OrdinalIgnoreCase))

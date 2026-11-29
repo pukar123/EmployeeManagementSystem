@@ -6,6 +6,12 @@ namespace EMS.Domain.Database.Configurations;
 
 public sealed class LeaveBalanceConfiguration : IEntityTypeConfiguration<LeaveBalance>
 {
+    /// <summary>
+    /// The unique (EmployeeId, LeaveTypeId) index. This is EF Core's default name, created by
+    /// 20260427001739_AddLeaveManagementFoundation; the accrual run maps a violation of it to a 409 (B12).
+    /// </summary>
+    public const string EmployeeLeaveTypeIndexName = "IX_LeaveBalances_EmployeeId_LeaveTypeId";
+
     public void Configure(EntityTypeBuilder<LeaveBalance> builder)
     {
         builder.ToTable("LeaveBalances", "org");
@@ -20,6 +26,7 @@ public sealed class LeaveBalanceConfiguration : IEntityTypeConfiguration<LeaveBa
         builder.Property(x => x.BalanceAsOfUtc).HasColumnType("date");
         builder.Property(x => x.CreatedAtUtc).HasDefaultValueSql("GETUTCDATE()");
         builder.Property(x => x.UpdatedAtUtc).HasDefaultValueSql("GETUTCDATE()");
+        builder.Property(x => x.RowVersion).IsRowVersion();
 
         builder.HasOne(x => x.Organization)
             .WithMany()

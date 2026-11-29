@@ -15,6 +15,8 @@ public static class LeaveApprovalMessages
     // 409
     public const string ConcurrencyConflict =
         "This leave request was changed by someone else. Refresh and try again.";
+    public const string BalanceConcurrencyConflict =
+        "This leave balance was changed by someone else at the same time (for example by an accrual run). Nothing was saved. Please try again.";
 
     // 400
     public const string NotDecidable = "Only pending leave requests can be approved or rejected.";
@@ -24,6 +26,20 @@ public static class LeaveApprovalMessages
     public const string CommentTooLong = "Decision comment cannot exceed 1000 characters.";
 
     public const int MaxCommentLength = 1000;
+
+    public static bool IsConflict(string message)
+        => string.Equals(message, ConcurrencyConflict, StringComparison.Ordinal)
+           || string.Equals(message, BalanceConcurrencyConflict, StringComparison.Ordinal);
+
+    /// <summary>
+    /// The 409 message for a failed save (B12): <see cref="BalanceConcurrencyConflict"/> when a leave balance was one
+    /// of the rows changed by someone else, otherwise <see cref="ConcurrencyConflict"/> (the request itself changed).
+    /// Takes the conflicting entities (<c>DbUpdateConcurrencyException.Entries</c>) so it can be tested without a database.
+    /// </summary>
+    public static string ForConcurrencyConflict(IEnumerable<object?> conflictingEntities)
+        => conflictingEntities.Any(entity => entity is EMS.Domain.DbModels.LeaveBalance)
+            ? BalanceConcurrencyConflict
+            : ConcurrencyConflict;
 
     public static bool IsAccessDenied(string message)
         => string.Equals(message, Denied, StringComparison.Ordinal)

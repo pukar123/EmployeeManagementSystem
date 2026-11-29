@@ -13,17 +13,20 @@ public sealed class LeaveTypeService : ILeaveTypeService
     private readonly ILeavePolicyRuleRepository _leavePolicyRuleRepository;
     private readonly ILeaveBalanceRepository _leaveBalanceRepository;
     private readonly ILeaveRequestRepository _leaveRequestRepository;
+    private readonly IBaseRepository<LeaveAccrualRun> _accrualRunRepository;
 
     public LeaveTypeService(
         ILeaveTypeRepository leaveTypeRepository,
         ILeavePolicyRuleRepository leavePolicyRuleRepository,
         ILeaveBalanceRepository leaveBalanceRepository,
-        ILeaveRequestRepository leaveRequestRepository)
+        ILeaveRequestRepository leaveRequestRepository,
+        IBaseRepository<LeaveAccrualRun> accrualRunRepository)
     {
         _leaveTypeRepository = leaveTypeRepository;
         _leavePolicyRuleRepository = leavePolicyRuleRepository;
         _leaveBalanceRepository = leaveBalanceRepository;
         _leaveRequestRepository = leaveRequestRepository;
+        _accrualRunRepository = accrualRunRepository;
     }
 
     public async Task<IReadOnlyList<LeaveTypeResponseModel>> GetByOrganizationAsync(
@@ -129,6 +132,12 @@ public sealed class LeaveTypeService : ILeaveTypeService
             .AnyAsync(x => x.LeaveTypeId == id, cancellationToken);
         if (hasRequests)
             throw new BusinessRuleException("Leave type cannot be deleted because leave requests reference it.");
+
+        // B12: run records keep a restricted foreign key to the leave type, so say so instead of failing the delete.
+        var hasAccrualRuns = await _accrualRunRepository.GetQueryable()
+            .AnyAsync(x => x.LeaveTypeId == id, cancellationToken);
+        if (hasAccrualRuns)
+            throw new BusinessRuleException("Leave type cannot be deleted because accrual runs reference it.");
 
         _leaveTypeRepository.Remove(entity);
         await _leaveTypeRepository.SaveChangesAsync(cancellationToken);

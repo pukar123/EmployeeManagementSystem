@@ -202,9 +202,11 @@ public sealed class LeaveRequestService : ILeaveRequestService
         {
             await _leaveRequestRepository.SaveChangesAsync(cancellationToken);
         }
-        catch (DbUpdateConcurrencyException)
+        catch (DbUpdateConcurrencyException ex)
         {
-            throw new BusinessRuleException(LeaveApprovalMessages.ConcurrencyConflict);
+            // The request or (when cancelling approved leave) its balance was changed by someone else first (B12).
+            throw new BusinessRuleException(
+                LeaveApprovalMessages.ForConcurrencyConflict(ex.Entries.Select(entry => entry.Entity)));
         }
     }
 

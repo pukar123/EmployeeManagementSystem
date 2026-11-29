@@ -31,7 +31,7 @@ public class LeaveOperationsController : ControllerBase
         }
         catch (BusinessRuleException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return HandleBusinessRule(ex);
         }
     }
 
@@ -47,7 +47,17 @@ public class LeaveOperationsController : ControllerBase
         }
         catch (BusinessRuleException ex)
         {
-            return BadRequest(new { message = ex.Message });
+            return HandleBusinessRule(ex);
         }
+    }
+
+    // B12: a clash while saving a run (a balance changed meanwhile, or another run for the same period finished first)
+    // is a 409 so the caller knows to run it again; every other business rule stays a 400.
+    private ActionResult HandleBusinessRule(BusinessRuleException ex)
+    {
+        if (LeaveAccrualMessages.IsConflict(ex.Message))
+            return Conflict(new { message = ex.Message });
+
+        return BadRequest(new { message = ex.Message });
     }
 }
