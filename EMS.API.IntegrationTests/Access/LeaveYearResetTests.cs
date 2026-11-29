@@ -10,7 +10,7 @@ namespace EMS.API.IntegrationTests.Access;
 /// B11: the leave-year reset, through <c>POST /api/LeaveOperations/year-reset/run</c>, carries each balance's
 /// leftover leave into the new year once, capped by the leave type's carry-forward limit. The carry is held only in
 /// <c>CarryForwardAmount</c> (opening is 0), so the available amount the balance endpoint returns equals the carry,
-/// and running the reset again with nothing in between changes no amount.
+/// and running the reset again for the same start is a 200 that changes nothing (B12).
 /// This fixture has its own database with <see cref="LeaveYearResetSeed"/> rows in an organisation of its own.
 /// </summary>
 [TestFixture]
@@ -40,32 +40,38 @@ public sealed class LeaveYearResetTests : AccessTestFixture
     [Order(1)]
     public async Task I1_YearReset_CarriesEachBalanceOnce_CappedByTheLimit()
     {
-        await RunResetAsync();
+        var json = await RunResetAsync();
 
+        Assert.That(json.GetProperty("alreadyReset").GetBoolean(), Is.False, "alreadyReset");
+        Assert.That(json.GetProperty("balancesReset").GetInt32(), Is.EqualTo(3), "balancesReset");
         await AssertBalancesAfterResetAsync();
     }
 
     [Test]
     [Order(2)]
-    public async Task I2_YearReset_RunAgainWithNoChanges_LeavesEveryAmountTheSame()
+    public async Task I2_YearReset_RunAgain_IsAlreadyReset_AndLeavesEveryAmountTheSame()
     {
-        // Runs the reset itself first, so this test does not depend on I1 having run.
+        // B12 (I5): the reset is recorded, so a second run for the same leave-year start is a 200 that changes nothing
+        // (before B12 it reset the three balances again). Runs the reset itself first, so this test does not depend
+        // on I1 having run.
         await RunResetAsync();
         await AssertBalancesAfterResetAsync();
 
-        await RunResetAsync();
+        var json = await RunResetAsync();
 
+        Assert.That(json.GetProperty("alreadyReset").GetBoolean(), Is.True, "alreadyReset");
+        Assert.That(json.GetProperty("balancesReset").GetInt32(), Is.EqualTo(0), "balancesReset");
         await AssertBalancesAfterResetAsync();
     }
 
-    private async Task RunResetAsync()
+    private async Task<System.Text.Json.JsonElement> RunResetAsync()
     {
         var admin = TestUsers.Admin;
         var body = await ExpectStatusAsync(admin, HttpMethod.Post, YearResetRun, HttpStatusCode.OK, ResetRequest);
         var json = ParseJson(body, admin, HttpMethod.Post, YearResetRun);
 
-        Assert.That(json.GetProperty("balancesReset").GetInt32(), Is.EqualTo(3), "balancesReset");
         Assert.That(json.GetProperty("organizationId").GetInt32(), Is.EqualTo(LeaveYearResetSeed.OrganizationId));
+        return json;
     }
 
     private async Task AssertBalancesAfterResetAsync()

@@ -237,6 +237,24 @@ public class LeaveRequestServiceTests
         Assert.That(ex!.Message, Is.EqualTo(LeaveApprovalMessages.ConcurrencyConflict));
     }
 
+    [Test]
+    public void CancelAsync_BalanceClash_UsesTheBalanceMessage()
+    {
+        // B12 U17: cancelling approved leave saves the request and its balance together; when the balance is the row
+        // that clashed (DbUpdateConcurrencyException.Entries), the 409 names the balance. S8 proves it on SQL Server.
+        var (_, _, _, request, balance) = CreateCancelSut(LeaveRequestStatus.Approved);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(
+                LeaveApprovalMessages.ForConcurrencyConflict(new object?[] { request, balance }),
+                Is.EqualTo(LeaveApprovalMessages.BalanceConcurrencyConflict));
+            Assert.That(
+                LeaveApprovalMessages.ForConcurrencyConflict(new object?[] { request }),
+                Is.EqualTo(LeaveApprovalMessages.ConcurrencyConflict));
+        });
+    }
+
     private static (
         LeaveRequestService Sut,
         Mock<ILeaveRequestRepository> RequestRepo,

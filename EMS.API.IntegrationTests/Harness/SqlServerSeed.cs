@@ -95,6 +95,30 @@ public sealed class SqlServerSeed
         return leaveType.Id;
     }
 
+    /// <summary>An active leave policy rule (B12): <paramref name="rate"/> per period, no proration, in effect from 1 January 2026.</summary>
+    public async Task<int> AddLeavePolicyRuleAsync(
+        SeededOrganization organization,
+        int leaveTypeId,
+        decimal rate,
+        AccrualFrequency frequency = AccrualFrequency.Monthly)
+    {
+        var now = DateTime.UtcNow;
+        var rule = new LeavePolicyRule
+        {
+            OrganizationId = organization.Id,
+            LeaveTypeId = leaveTypeId,
+            AccrualRatePerPeriod = rate,
+            AccrualFrequency = frequency,
+            EnableProration = false,
+            IsActive = true,
+            EffectiveFromDateUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+        };
+        await AddAsync(rule);
+        return rule.Id;
+    }
+
     /// <summary>A balance with <paramref name="openingBalance"/> available and nothing used.</summary>
     public async Task<int> AddLeaveBalanceAsync(SeededEmployee employee, SeededOrganization organization, int leaveTypeId, decimal openingBalance)
     {

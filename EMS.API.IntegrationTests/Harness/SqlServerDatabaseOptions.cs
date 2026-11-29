@@ -11,7 +11,7 @@ namespace EMS.API.IntegrationTests.Harness;
 /// <param name="UserManagementConnectionString">The fixture's own User Management database (<c>um_t_{guid}</c>).</param>
 /// <param name="AppInterceptors">
 /// Extra test-only interceptors for <c>AppDbContext</c>, added after the production <c>AuditSaveChangesInterceptor</c>
-/// (for example the one-shot clash in <c>SqlServer/LeaveRequestClashInterceptor.cs</c>).
+/// (for example the one-shot clash in <c>SqlServer/OneShotClashInterceptor.cs</c>).
 /// </param>
 public sealed record SqlServerDatabaseOptions(
     string AppConnectionString,

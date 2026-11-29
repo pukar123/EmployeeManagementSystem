@@ -213,6 +213,35 @@ jobs:
             failed=1
           fi
 
+          # B12: leave balance concurrency token.
+          expected_balance_columns='RowVersion|timestamp|-1|NO'
+          actual_balance_columns=$(query "SELECT COLUMN_NAME, DATA_TYPE, ISNULL(CHARACTER_MAXIMUM_LENGTH, -1), IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'org' AND TABLE_NAME = 'LeaveBalances' AND COLUMN_NAME = 'RowVersion';" | tr -d '\r')
+          if [ "$actual_balance_columns" = "$expected_balance_columns" ]; then
+            echo "::notice title=LeaveBalances columns::$actual_balance_columns"
+          else
+            echo "::error title=LeaveBalances columns do not match::Expected $expected_balance_columns; actual '$actual_balance_columns'"
+            failed=1
+          fi
+
+          # B12: accrual run records, their indexes (name|is_unique|has_filter) and check constraints.
+          expected_run_indexes=$'IX_LeaveAccrualRuns_LeaveTypeId|0|0\nUX_LeaveAccrualRuns_Accrual_Period|1|1\nUX_LeaveAccrualRuns_YearReset_Period|1|1'
+          actual_run_indexes=$(query "SELECT i.name, CAST(i.is_unique AS int), CAST(i.has_filter AS int) FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'[org].[LeaveAccrualRuns]') AND i.is_primary_key = 0 AND i.name IS NOT NULL ORDER BY i.name;" | tr -d '\r')
+          if [ "$actual_run_indexes" = "$expected_run_indexes" ]; then
+            echo "::notice title=LeaveAccrualRuns indexes::${actual_run_indexes//$'\n'/'%0A'}"
+          else
+            echo "::error title=LeaveAccrualRuns indexes do not match::Expected%0A${expected_run_indexes//$'\n'/'%0A'}%0AActual%0A${actual_run_indexes//$'\n'/'%0A'}"
+            failed=1
+          fi
+
+          expected_run_checks=$'CK_LeaveAccrualRuns_KindLeaveType\nCK_LeaveAccrualRuns_PeriodOrder'
+          actual_run_checks=$(query "SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'[org].[LeaveAccrualRuns]') ORDER BY name;" | tr -d '\r')
+          if [ "$actual_run_checks" = "$expected_run_checks" ]; then
+            echo "::notice title=LeaveAccrualRuns check constraints::${actual_run_checks//$'\n'/'%0A'}"
+          else
+            echo "::error title=LeaveAccrualRuns check constraints do not match::Expected%0A${expected_run_checks//$'\n'/'%0A'}%0AActual%0A${actual_run_checks//$'\n'/'%0A'}"
+            failed=1
+          fi
+
           # Migration history: one row per migration class, newest last.
           migrations_dir="$GITHUB_WORKSPACE/EMS.Domain/Database/Migrations"
           expected_count=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | wc -l)

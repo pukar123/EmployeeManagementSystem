@@ -3,6 +3,7 @@ using EMS.API.IntegrationTests.Harness;
 using EMS.Application.DTOs.Leave;
 using EMS.Application.Services.Leave;
 using EMS.Domain.Database;
+using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -19,7 +20,7 @@ public sealed class LeaveConcurrencyTests : SqlServerTestFixture
 {
     private const decimal OpeningDays = 10m;
 
-    private LeaveRequestClashInterceptor? _clash;
+    private OneShotClashInterceptor? _clash;
     private SeededEmployee _manager = null!;
     private int _staleRequestId;
     private int _clashRequestId;
@@ -27,12 +28,12 @@ public sealed class LeaveConcurrencyTests : SqlServerTestFixture
     private int _controlRequestId;
     private int _controlBalanceId;
 
-    private LeaveRequestClashInterceptor Clash
+    private OneShotClashInterceptor Clash
         => _clash ?? throw new InvalidOperationException("The clash interceptor was not created.");
 
     protected override IReadOnlyList<IInterceptor> CreateAppInterceptors(string appConnectionString)
     {
-        _clash = new LeaveRequestClashInterceptor(appConnectionString);
+        _clash = new OneShotClashInterceptor(appConnectionString);
         return [_clash];
     }
 
@@ -98,7 +99,7 @@ public sealed class LeaveConcurrencyTests : SqlServerTestFixture
     public async Task B27_03_ApproveAfterAClash_Returns409_AndSavesNothing()
     {
         var usedBefore = await UsedAmountAsync(_clashBalanceId);
-        Clash.Arm(_clashRequestId);
+        Clash.Arm<LeaveRequest>(_clashRequestId);
 
         var path = Approve(_clashRequestId);
         var manager = TestUsers.Manager(_manager);
@@ -111,7 +112,7 @@ public sealed class LeaveConcurrencyTests : SqlServerTestFixture
 
         Assert.Multiple(() =>
         {
-            Assert.That(Clash.FiredForRequestId, Is.EqualTo(_clashRequestId), "The test clash must have run before the save.");
+            Assert.That(Clash.FiredFor, Is.EqualTo(OneShotClashInterceptor.Target<LeaveRequest>(_clashRequestId)), "The test clash must have run before the save.");
             Assert.That(json.GetProperty("message").GetString(), Is.EqualTo(LeaveApprovalMessages.ConcurrencyConflict),
                 BodyMessage(manager, HttpMethod.Post, path, "message", "the concurrency conflict message", body));
             Assert.That(stored.Status, Is.EqualTo(LeaveRequestStatus.Pending), "The request must still be pending.");

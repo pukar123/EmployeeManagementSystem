@@ -302,6 +302,25 @@ public class LeaveApprovalServiceTests
         Assert.That(ex!.Message, Is.EqualTo(LeaveApprovalMessages.ConcurrencyConflict));
     }
 
+    // B12 U16: the 409 message names the balance when a leave balance was one of the rows someone else changed
+    // (for example an accrual run), and keeps the request message otherwise. The service passes
+    // DbUpdateConcurrencyException.Entries' entities to this helper; the SQL Server test S4 proves the real path.
+    [TestCase(true, false, LeaveApprovalMessages.BalanceConcurrencyConflict, TestName = "U16 balance entry gives the balance message")]
+    [TestCase(true, true, LeaveApprovalMessages.BalanceConcurrencyConflict, TestName = "U16 balance and request entries give the balance message")]
+    [TestCase(false, true, LeaveApprovalMessages.ConcurrencyConflict, TestName = "U16 request entry only keeps the request message")]
+    [TestCase(false, false, LeaveApprovalMessages.ConcurrencyConflict, TestName = "U16 no entries keeps the request message")]
+    public void ForConcurrencyConflict_NamesTheBalance_OnlyWhenABalanceClashed(bool balanceEntry, bool requestEntry, string expected)
+    {
+        var entities = new List<object?>();
+        if (balanceEntry)
+            entities.Add(new LeaveBalance { Id = 1 });
+        if (requestEntry)
+            entities.Add(new LeaveRequest { Id = 500 });
+
+        Assert.That(LeaveApprovalMessages.ForConcurrencyConflict(entities), Is.EqualTo(expected));
+        Assert.That(LeaveApprovalMessages.IsConflict(expected), Is.True, "The API maps both messages to 409.");
+    }
+
     // ---------- Queue ----------
 
     [Test]

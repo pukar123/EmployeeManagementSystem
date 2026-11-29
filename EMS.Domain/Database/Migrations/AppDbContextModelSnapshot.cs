@@ -1025,6 +1025,75 @@ namespace EMS.Domain.Database.Migrations
                     b.ToTable("JobPositions", "org");
                 });
 
+            modelBuilder.Entity("EMS.Domain.DbModels.LeaveAccrualRun", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("AccrualFrequency")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("AsOfDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("BalancesCreated")
+                        .HasColumnType("int");
+
+                    b.Property<int>("BalancesUpdated")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CompletedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("CompletedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EmployeesProcessed")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LeavePolicyRuleId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LeaveTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("PeriodEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("PeriodStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("RunKind")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LeaveTypeId");
+
+                    b.HasIndex("OrganizationId", "RunKind", "PeriodStartDate")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveAccrualRuns_YearReset_Period")
+                        .HasFilter("[RunKind] = 2 AND [LeaveTypeId] IS NULL");
+
+                    b.HasIndex("OrganizationId", "LeaveTypeId", "RunKind", "PeriodStartDate")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveAccrualRuns_Accrual_Period")
+                        .HasFilter("[RunKind] = 1 AND [LeaveTypeId] IS NOT NULL");
+
+                    b.ToTable("LeaveAccrualRuns", "org", t =>
+                        {
+                            t.HasCheckConstraint("CK_LeaveAccrualRuns_KindLeaveType", "([RunKind] = 1 AND [LeaveTypeId] IS NOT NULL) OR ([RunKind] = 2 AND [LeaveTypeId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_LeaveAccrualRuns_PeriodOrder", "[PeriodEndDate] >= [PeriodStartDate]");
+                        });
+                });
+
             modelBuilder.Entity("EMS.Domain.DbModels.LeaveBalance", b =>
                 {
                     b.Property<int>("Id")
@@ -1065,6 +1134,12 @@ namespace EMS.Domain.Database.Migrations
 
                     b.Property<int>("OrganizationId")
                         .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
 
                     b.Property<DateTime>("UpdatedAtUtc")
                         .ValueGeneratedOnAdd()
@@ -2197,6 +2272,24 @@ namespace EMS.Domain.Database.Migrations
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("EMS.Domain.DbModels.LeaveAccrualRun", b =>
+                {
+                    b.HasOne("EMS.Domain.DbModels.LeaveType", "LeaveType")
+                        .WithMany()
+                        .HasForeignKey("LeaveTypeId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EMS.Domain.DbModels.Organization", "Organization")
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("LeaveType");
 
                     b.Navigation("Organization");
                 });

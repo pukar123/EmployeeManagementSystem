@@ -1,5 +1,6 @@
 using EMS.Application.DTOs.Leave;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Authorization;
 using EMS.Application.Services.Leave;
 using EMS.Domain.DbModels;
 using EMS.Domain.Repositories.Interface;
@@ -27,6 +28,9 @@ public class LeaveAccrualServiceYearResetTests
     private Mock<ILeavePolicyRuleRepository> _policyRepository = null!;
     private Mock<ILeaveBalanceRepository> _balanceRepository = null!;
     private Mock<IBaseRepository<Employee>> _employeeRepository = null!;
+    private List<LeaveAccrualRun> _runs = null!;
+    private Mock<IBaseRepository<LeaveAccrualRun>> _runRepository = null!;
+    private Mock<IIdentityContext> _identityContext = null!;
 
     [SetUp]
     public void SetUp()
@@ -42,12 +46,25 @@ public class LeaveAccrualServiceYearResetTests
         _balanceRepository.Setup(x => x.SaveChangesAsync(It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
         _employeeRepository = new Mock<IBaseRepository<Employee>>();
+
+        // B12: run records the service adds become visible to its next query, as they would after a save.
+        _runs = [];
+        _runRepository = new Mock<IBaseRepository<LeaveAccrualRun>>();
+        _runRepository.Setup(x => x.GetQueryable()).Returns(() => _runs.BuildMock());
+        _runRepository.Setup(x => x.AddAsync(It.IsAny<LeaveAccrualRun>(), It.IsAny<CancellationToken>()))
+            .Callback<LeaveAccrualRun, CancellationToken>((run, _) => _runs.Add(run))
+            .Returns(Task.CompletedTask);
+
+        _identityContext = new Mock<IIdentityContext>();
+        _identityContext.Setup(x => x.GetCurrent()).Returns(new UserIdentitySnapshot { UserId = 42 });
     }
 
     private LeaveAccrualService CreateSut() => new(
         _policyRepository.Object,
         _balanceRepository.Object,
-        _employeeRepository.Object);
+        _employeeRepository.Object,
+        _runRepository.Object,
+        _identityContext.Object);
 
     private static RunLeaveYearResetRequestModel ResetRequest(int organizationId = OrganizationId) => new()
     {
@@ -127,10 +144,12 @@ public class LeaveAccrualServiceYearResetTests
 
         var second = await sut.RunLeaveYearResetAsync(ResetRequest());
 
+        // Since B12 the second run finds the first run's record and changes nothing (no update, no save).
         AssertReset(balance, expectedCarry);
-        Assert.That(second.BalancesReset, Is.EqualTo(1));
-        _balanceRepository.Verify(x => x.Update(balance), Times.Exactly(2));
-        _balanceRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Exactly(2));
+        Assert.That(second.AlreadyReset, Is.True);
+        Assert.That(second.BalancesReset, Is.EqualTo(0));
+        _balanceRepository.Verify(x => x.Update(balance), Times.Once);
+        _balanceRepository.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Test]

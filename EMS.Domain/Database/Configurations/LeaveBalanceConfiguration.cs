@@ -20,6 +20,7 @@ public sealed class LeaveBalanceConfiguration : IEntityTypeConfiguration<LeaveBa
         builder.Property(x => x.BalanceAsOfUtc).HasColumnType("date");
         builder.Property(x => x.CreatedAtUtc).HasDefaultValueSql("GETUTCDATE()");
         builder.Property(x => x.UpdatedAtUtc).HasDefaultValueSql("GETUTCDATE()");
+        builder.Property(x => x.RowVersion).IsRowVersion();
 
         builder.HasOne(x => x.Organization)
             .WithMany()

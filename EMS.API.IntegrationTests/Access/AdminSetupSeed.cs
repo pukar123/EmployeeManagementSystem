@@ -26,10 +26,10 @@ public static class AdminSetupSeed
     public const int OrganizationId = 9001;          // O-B04
     public const int OrganizationToDeleteId = 9002;  // O-B04-Delete
     /// <summary>
-    /// O-B04-Leave. The admin accrual case runs here, not in O1: for an employee with no balance the accrual
-    /// service adds a balance and then calls Update on it, which EF Core InMemory turns into an update of a
-    /// row that does not exist yet (SQL Server keeps it as an insert). With no employees the run still
-    /// passes the policy and runs the service, but creates no balances.
+    /// O-B04-Leave. The admin accrual case runs here, not in O1: before B12, for an employee with no balance the
+    /// accrual service added a balance and then called Update on it, which EF Core InMemory turned into an update
+    /// of a row that did not exist yet (B12 no longer does this). With no employees the run still passes the
+    /// policy and runs the service, but creates no balances.
     /// </summary>
     public const int AccrualOrganizationId = 9003;
     public const int DepartmentId = 9001;
