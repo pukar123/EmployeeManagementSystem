@@ -112,6 +112,28 @@ public sealed class SignInLockoutPolicyTests
         Assert.That(whileLocked.State, Is.EqualTo(locked));
     }
 
+    [Test]
+    public void B13_R2_LockoutHistoryLapsesOneDayAfterTheLastLockoutEnded()
+    {
+        var first = RecordFailures(SignInLockoutState.Empty, 15, Start);
+        var firstEnd = first.LockoutEndUtc!.Value;
+
+        // Within a day of the lockout ending the history counts: the next lockout is twice as long.
+        var withinADay = RecordFailures(first, 15, firstEnd + SignInLockoutPolicy.LockoutHistoryRetention - TimeSpan.FromMinutes(1));
+        Assert.That(withinADay.LockoutCount, Is.EqualTo(2));
+        Assert.That(withinADay.LockoutEndUtc - (firstEnd + SignInLockoutPolicy.LockoutHistoryRetention - TimeSpan.FromMinutes(1) + TimeSpan.FromSeconds(14)),
+            Is.EqualTo(TimeSpan.FromSeconds(120)));
+
+        // A day or more after the lockout ended the history is forgotten: the next lockout is the base length again.
+        var afterADay = firstEnd + SignInLockoutPolicy.LockoutHistoryRetention;
+        var lapsedFailure = SignInLockoutPolicy.RecordFailure(first, afterADay, Defaults);
+        Assert.That(lapsedFailure.State.LockoutCount, Is.EqualTo(0));
+        Assert.That(lapsedFailure.State.LockoutEndUtc, Is.Null);
+        var relocked = RecordFailures(lapsedFailure.State, 14, afterADay.AddSeconds(1));
+        Assert.That(relocked.LockoutCount, Is.EqualTo(1));
+        Assert.That(relocked.LockoutEndUtc - afterADay.AddSeconds(14), Is.EqualTo(TimeSpan.FromSeconds(60)));
+    }
+
     private static SignInLockoutState RecordFailures(SignInLockoutState state, int count, DateTime from)
     {
         for (var i = 0; i < count; i++)

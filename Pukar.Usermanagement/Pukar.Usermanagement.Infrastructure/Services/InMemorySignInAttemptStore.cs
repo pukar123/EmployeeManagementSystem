@@ -11,8 +11,8 @@ namespace Pukar.Usermanagement.Infrastructure.Services;
 /// Bounded memory: a tier-1 counter is removed once its window has passed and no attempt is running; each email key
 /// holds at most <see cref="MaxAddressesPerEmail"/> addresses (the oldest is dropped); shadow states are capped at
 /// <see cref="SignInLockoutOptions.ShadowMaxEntries"/> (the least recently changed is dropped) and expire after their
-/// counting window and lockout, or <see cref="ShadowLockoutHistoryRetention"/> after their last lockout so that a
-/// repeated attack on an unknown email gets the same growing lockouts as a real account. Expired entries are removed
+/// counting window and lockout, or <see cref="ShadowLockoutHistoryRetention"/> after their last lockout, so an unknown
+/// email gets the same growing lockouts as a real account, and forgets them at the same time. Expired entries are removed
 /// when touched and by a sweep at most every <see cref="SweepInterval"/>.
 /// </para>
 /// </summary>
@@ -24,8 +24,11 @@ public sealed class InMemorySignInAttemptStore : ISignInAttemptStore
     /// <summary>How often a full sweep of expired entries may run (it runs during a call, never on a timer).</summary>
     public static readonly TimeSpan SweepInterval = TimeSpan.FromMinutes(1);
 
-    /// <summary>How long a shadow state that has been locked keeps its lockout count after the lockout ends.</summary>
-    public static readonly TimeSpan ShadowLockoutHistoryRetention = TimeSpan.FromDays(1);
+    /// <summary>
+    /// How long a shadow state that has been locked keeps its lockout count after the lockout ends: the policy's
+    /// <see cref="SignInLockoutPolicy.LockoutHistoryRetention"/>, the same rule real accounts follow.
+    /// </summary>
+    public static readonly TimeSpan ShadowLockoutHistoryRetention = SignInLockoutPolicy.LockoutHistoryRetention;
 
     private readonly object _gate = new();
     private readonly Dictionary<string, Dictionary<string, AddressCounter>> _counters = new(StringComparer.Ordinal);

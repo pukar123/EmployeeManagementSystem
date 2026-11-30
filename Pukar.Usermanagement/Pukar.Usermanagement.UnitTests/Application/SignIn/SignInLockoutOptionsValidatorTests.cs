@@ -25,6 +25,7 @@ public sealed class SignInLockoutOptionsValidatorTests
             Assert.That(options.MaxLockoutSeconds, Is.EqualTo(900));
             Assert.That(options.ShadowMaxEntries, Is.EqualTo(10_000));
             Assert.That(new PasswordResetOptions().QueueCapacity, Is.EqualTo(100));
+            Assert.That(new PasswordResetOptions().MaxEmailsPerHour, Is.EqualTo(3));
         });
     }
 
@@ -91,6 +92,8 @@ public sealed class SignInLockoutOptionsValidatorTests
 
         Assert.That(result.Failed, Is.True);
         Assert.That(result.FailureMessage, Does.Contain("PasswordReset:QueueCapacity"));
+        var cap = new PasswordResetOptionsValidator().Validate(null, new PasswordResetOptions { MaxEmailsPerHour = 0 });
+        Assert.That(cap.FailureMessage, Does.Contain("PasswordReset:MaxEmailsPerHour"));
     }
 
     private static ValidateOptionsResult Validate(SignInLockoutOptions options, AuthRateLimitingOptions? rateLimiting = null)

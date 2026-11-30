@@ -199,6 +199,28 @@ public sealed class AuthPasswordResetTests
     }
 
     [Test]
+    public async Task B13_R2_ProcessPasswordResetRequestAsync_SendsAtMostTheHourlyCapToOneInbox()
+    {
+        // Cooldown 0 in this fixture; the cap (default 3 an hour) is the only limit across addresses.
+        var service = CreateService(out var db, out var email);
+        db.Users.Add(new User
+        {
+            Email = "person@example.com",
+            NormalizedEmail = "PERSON@EXAMPLE.COM",
+            PasswordHash = "existing-hash",
+            IsActive = true,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        for (var request = 0; request < 5; request++)
+            await service.ProcessPasswordResetRequestAsync("PERSON@EXAMPLE.COM");
+
+        Assert.That(email.Messages, Has.Count.EqualTo(3));
+        Assert.That(db.PasswordResetTokens.Count(), Is.EqualTo(3));
+    }
+
+    [Test]
     public void B13_U13_FullQueue_DropsTheRequest_AndStillReturns()
     {
         var queue = new PasswordResetRequestQueue(Options.Create(new PasswordResetOptions { QueueCapacity = 1 }));

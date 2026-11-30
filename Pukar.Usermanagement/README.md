@@ -58,7 +58,7 @@ Full cutover sequence: [docs/ems-um-db-split-cutover.md](../docs/ems-um-db-split
 | `Jwt` | Issuer (`Pukar.Usermanagement`), audience (`ems`), RSA key (`SigningKeyPem` or `SigningKeyPemFile`) |
 | `SeedAdmin` | Optional default admin user on startup |
 | `Smtp` | Invitation and password-reset email delivery; use Gmail SMTP with an app password for local development |
-| `PasswordReset` | Password-reset token lifetime, request cooldown and background queue size (`QueueCapacity`, default 100) |
+| `PasswordReset` | Password-reset token lifetime, request cooldown, cap of reset emails per inbox per hour across all addresses (`MaxEmailsPerHour`, default 3, silent) and background queue size (`QueueCapacity`, default 100) |
 | `Registration` | Public self-registration switch (off by default), see below |
 | `AuthRateLimiting` | Limits for the anonymous sign-in and password-recovery endpoints, see below |
 | `SignInLockout` | Account lockout after repeated failed sign-ins (B13), see below |
@@ -89,12 +89,12 @@ Both hosts (EMS.API in-process and `Pukar.Usermanagement.Host`) call `AddPukarUs
 | `AuthRateLimiting:RegisterPerIp:PermitLimit` / `:WindowSeconds` | `5` / `3600` | `POST /api/auth/register`, per client IP |
 | `AuthRateLimiting:RefreshPerIp:PermitLimit` / `:WindowSeconds` | `60` / `60` | `POST /api/auth/refresh`, per client IP |
 | `AuthRateLimiting:ForgotPasswordPerIp:PermitLimit` / `:WindowSeconds` | `10` / `900` | `POST /api/auth/forgot-password`, per client IP |
-| `AuthRateLimiting:ForgotPasswordPerEmail:PermitLimit` / `:WindowSeconds` | `3` / `3600` | `POST /api/auth/forgot-password`, every request per (normalised email, client IP) (on top of the per-user `PasswordReset:RequestCooldownSeconds` cooldown) |
+| `AuthRateLimiting:ForgotPasswordPerEmail:PermitLimit` / `:WindowSeconds` | `3` / `3600` | `POST /api/auth/forgot-password`, every request per (normalised email, client IP) (on top of the per-user `PasswordReset:RequestCooldownSeconds` cooldown and the silent `PasswordReset:MaxEmailsPerHour` cap across all addresses) |
 | `AuthRateLimiting:ResetPasswordPerIp:PermitLimit` / `:WindowSeconds` | `10` / `900` | `POST /api/auth/reset-password` and `POST /api/invitations/accept`, per client IP (separate counters, same settings) |
 
 Every limit and window must be at least 1; anything else stops the host at startup with a message naming the setting.
 
-**Per-email counters and memory.** The per-email key is the SHA-256 hex of the trimmed, lower-cased email (64 characters), never the raw text. An email that is blank or longer than 320 characters gets no per-email counter; the per-IP limit and the normal validation still apply, so the caller gets the same answer as without the limiter. Counters live in the built-in partitioned fixed-window limiter, which removes a counter once its window has refilled and it has been idle briefly, so the store cannot grow without bound.
+**Per-email counters and memory.** The per-email key is the SHA-256 hex (64 characters) of the canonical email from `EmailNormalizer.Normalize` (trimmed, Unicode NFKC, upper-cased: the same form the account lookup uses), never the raw text. So every spelling that reaches one account (case, dotless `ı`, long `ſ`, full-width letters) shares one counter (B13). An email that is blank or longer than 320 characters gets no per-email counter; the per-IP limit and the normal validation still apply, so the caller gets the same answer as without the limiter. Counters live in the built-in partitioned fixed-window limiter, which removes a counter once its window has refilled and it has been idle briefly, so the store cannot grow without bound.
 
 **Request size.** Sign-in, register, refresh, forgot-password, reset-password and invitation acceptance accept at most **16 KB** of body (`AuthRequestSizeLimitAttribute`). A larger declared `Content-Length` gets **413** with `{ "code": "request_too_large", "message": "The request is too large." }` before the body is read; a chunked body is cut off by the server at the same size.
 
@@ -107,7 +107,7 @@ When a limit is reached the API answers **429** with a whole-second `Retry-After
 Two tiers, both short and capped, with an easy way back in:
 
 1. **Per (email, client IP), in memory:** `AuthRateLimiting:SignInPerEmail` failed sign-ins (default 5 per 15 minutes). A running attempt holds a slot, so parallel requests cannot get past the limit. Other IPs, including the owner's, are not affected.
-2. **Per account, on the user row:** `SignInLockout:AccountThreshold` failures (default 15) in one counting window (default 15 minutes, from its first failure) lock new password sign-ins for 1, 2, 4, 8, then 15 minutes (cap) — the n-th lockout since the last successful sign-in or password reset. Never permanent; admins are not exempt.
+2. **Per account, on the user row:** `SignInLockout:AccountThreshold` failures (default 15) in one counting window (default 15 minutes, from its first failure) lock new password sign-ins for 1, 2, 4, 8, then 15 minutes (cap) — the n-th lockout since the last successful sign-in or password reset. Never permanent; admins are not exempt. The lockout count is forgotten one day after the last lockout ended, for real accounts and shadow states alike.
 
 Every refusal from either tier is the same **429** `rate_limited` answer with `Retry-After` as the other limits. Wrong credentials stay **400** "Invalid email or password.", also on the failure that starts a lockout. An email with no active account (unknown or inactive) follows the same rules in an in-memory "shadow" state and is checked against a dummy BCrypt hash, so status, body, `Retry-After` and the number of password checks are the same whether or not the account exists. A completed password reset, an admin set-password (including invitation acceptance) and the seed-admin password reset clear both tiers at once. Existing sessions and token refresh are not affected by a lockout. Forgot-password only queues the request (204) and a background worker does the lookup, token and email, so its timing does not show whether an email exists.
 

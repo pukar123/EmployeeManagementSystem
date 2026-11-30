@@ -378,6 +378,102 @@ public sealed class AccountLockoutTests : AuthEndpointTestFixture
             $"{rejected.Description}: Retry-After must be exposed to the browser.");
     }
 
+    [Test]
+    public async Task B13_17_SpellingVariants_FromOneAddress_ShareOneCounter_AndCannotLockTheAccount()
+    {
+        // B13 round 2 (test report F1, review C1): dotless ı, long ſ, full-width and case variants reach the same
+        // account, so they must also share the one tier-1 counter. One address then gets 3 failures, not 3 per spelling.
+        const string email = "b13-17-is@ems-tests.invalid";
+        await SeedUserAsync(email, Password);
+        var variants = Variants(email);
+
+        var results = new List<AuthCallResult>();
+        foreach (var variant in variants)
+            results.Add(await SignInAsync($"wrong password as variant {results.Count + 1}", variant, Wrong, "10.131.19.1"));
+
+        results.Take(3).ToList().ForEach(r => AssertInvalidCredentials(r));
+        results.Skip(3).ToList().ForEach(r => AssertRateLimited(r));
+        var user = await FindUserAsync(email);
+        Assert.That(user!.FailedSignInCount, Is.EqualTo(3), "every variant reached the one account");
+        Assert.That(user.LockoutCount, Is.EqualTo(0), "one address can never lock the account");
+        AssertStatus(await SignInAsync("right password, full-width variant, other address", variants[4], Password, "10.131.19.2"), HttpStatusCode.OK);
+    }
+
+    [Test]
+    public async Task B13_18_SpellingVariants_GiveTheSameAnswersForRealAndUnknownEmails()
+    {
+        const string known = "b13-18-is@ems-tests.invalid";
+        const string unknown = "b13-18-is-nobody@ems-tests.invalid";
+        await SeedUserAsync(known, Password);
+
+        var knownResults = await VariantSequenceAsync(known, "10.131.20");
+        var unknownResults = await VariantSequenceAsync(unknown, "10.131.21");
+
+        Assert.That(unknownResults.Select(r => (r.StatusCode, r.Body, r.Header("Retry-After"))),
+            Is.EqualTo(knownResults.Select(r => (r.StatusCode, r.Body, r.Header("Retry-After")))));
+        Assert.That(knownResults[^1].StatusCode, Is.EqualTo(HttpStatusCode.TooManyRequests), "the variants added up to a lockout");
+    }
+
+    [Test]
+    public async Task B13_19_LockoutHistory_IsForgottenAfterADay_TheSameForRealAndUnknownEmails()
+    {
+        // B13 round 2 (review C4): a real account's lockout count lapses one day after the lockout ended, as a shadow's does.
+        const string known = "b13-19@ems-tests.invalid";
+        const string unknown = "b13-19-nobody@ems-tests.invalid";
+        await SeedUserAsync(known, Password);
+
+        await LockAsync(known, "10.131.22");
+        await LockAsync(unknown, "10.131.23");
+        _clock.Advance(TimeSpan.FromSeconds(61));
+        await LockAsync(known, "10.131.24");
+        await LockAsync(unknown, "10.131.25");
+        var secondKnown = await RetryAfterForLockedAsync(known, "10.131.24.9");
+        var secondUnknown = await RetryAfterForLockedAsync(unknown, "10.131.25.9");
+
+        _clock.Advance(TimeSpan.FromSeconds(120) + TimeSpan.FromDays(1));
+        await LockAsync(known, "10.131.26");
+        await LockAsync(unknown, "10.131.27");
+        var lapsedKnown = await RetryAfterForLockedAsync(known, "10.131.26.9");
+        var lapsedUnknown = await RetryAfterForLockedAsync(unknown, "10.131.27.9");
+
+        Assert.That((secondKnown, secondUnknown), Is.EqualTo((120, 120)), "within a day the lockout grows for both");
+        Assert.That((lapsedKnown, lapsedUnknown), Is.EqualTo((60, 60)), "after a day both start again from the base");
+        Assert.That((await FindUserAsync(known))!.LockoutCount, Is.EqualTo(1));
+    }
+
+    /// <summary>Spellings that the account lookup treats as the same email: case, dotless ı, long ſ, full-width.</summary>
+    private static List<string> Variants(string email)
+    {
+        var local = email[..email.IndexOf('@')];
+        var domain = email[email.IndexOf('@')..];
+        var fullWidthFirst = (char)(local[0] - 'a' + '\uFF41');
+        return
+        [
+            email,
+            email.ToUpperInvariant(),
+            local.Replace('i', '\u0131') + domain,
+            local + domain.Replace('s', '\u017F'),
+            fullWidthFirst + local[1..] + domain,
+            local.Replace('i', '\u0131').Replace('s', '\u017F') + domain.ToUpperInvariant(),
+        ];
+    }
+
+    /// <summary>Lock using a different spelling for each failure: 3 + 3 + 1 failures over three addresses, then one more try.</summary>
+    private async Task<List<AuthCallResult>> VariantSequenceAsync(string email, string prefix)
+    {
+        var variants = Variants(email);
+        var results = new List<AuthCallResult>();
+        for (var i = 0; i < 7; i++)
+        {
+            var address = i < 3 ? $"{prefix}.1" : i < 6 ? $"{prefix}.2" : $"{prefix}.3";
+            results.Add(await SignInAsync($"wrong password, variant {i % variants.Count}", variants[i % variants.Count], Wrong, address));
+        }
+
+        results.Add(await SignInAsync("4th attempt from address 1, another variant", variants[5], Wrong, $"{prefix}.1"));
+        results.Add(await SignInAsync("right password from a fresh address", variants[2], Password, $"{prefix}.9"));
+        return results;
+    }
+
     /// <summary>The B13_01 failure steps (3 failures and a refused 4th from A) then the B13_03 lock and a refused attempt.</summary>
     private async Task<List<AuthCallResult>> RunB01AndB03SequenceAsync(string email, string prefix)
     {

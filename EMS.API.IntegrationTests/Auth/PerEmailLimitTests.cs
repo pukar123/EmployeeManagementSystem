@@ -24,6 +24,7 @@ public sealed class PerEmailLimitTests : AuthEndpointTestFixture
         ["AuthRateLimiting:ForgotPasswordPerEmail:PermitLimit"] = "2",
         ["AuthRateLimiting:ForgotPasswordPerEmail:WindowSeconds"] = "3600",
         ["PasswordReset:RequestCooldownSeconds"] = "0",
+        ["PasswordReset:MaxEmailsPerHour"] = "2",
     };
 
     [Test]
@@ -81,6 +82,23 @@ public sealed class PerEmailLimitTests : AuthEndpointTestFixture
         Assert.That(tokensBefore, Is.EqualTo(2), "Each allowed request (cooldown off) creates one reset token and email.");
         Assert.That(await CountResetTokensAsync(userId), Is.EqualTo(tokensBefore),
             "A limited request must not create a reset token or send an email.");
+    }
+
+    [Test]
+    public async Task B05_09b_ForgotPassword_AcrossAddresses_SendsNoMoreThanTheHourlyCapToOneInbox()
+    {
+        // B13 round 2 (review C3): the old B05_09 cross-address cap, now silent. Requests from three addresses (and a
+        // variant spelling) all answer 204 straight away, but the worker sends at most PasswordReset:MaxEmailsPerHour (2).
+        const string email = "b05-09b@ems-tests.invalid";
+        await SeedUserAsync(email, Password);
+        var userId = (await FindUserAsync(email))!.Id;
+
+        AssertStatus(await PostAsync("forgot-password from IP 1", ForgotPasswordPath, new ForgotPasswordRequestModel { Email = email }, "10.9.1.1"), HttpStatusCode.NoContent);
+        AssertStatus(await PostAsync("forgot-password from IP 2", ForgotPasswordPath, new ForgotPasswordRequestModel { Email = email.ToUpperInvariant() }, "10.9.1.2"), HttpStatusCode.NoContent);
+        AssertStatus(await PostAsync("forgot-password from IP 3 (long s)", ForgotPasswordPath, new ForgotPasswordRequestModel { Email = "b05-09b@em\u017F-te\u017Ft\u017F.invalid" }, "10.9.1.3"), HttpStatusCode.NoContent);
+        await Factory.WaitForPasswordResetQueueAsync();
+
+        Assert.That(await CountResetTokensAsync(userId), Is.EqualTo(2), "at most two reset emails an hour reach one inbox");
     }
 
     [Test]

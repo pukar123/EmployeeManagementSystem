@@ -13,10 +13,12 @@ namespace Pukar.Usermanagement.UnitTests.Api;
 [TestFixture]
 public sealed class AuthEmailRateLimiterTests
 {
+    // B13 round 2: the key is built from the canonical email (the account lookup's form, upper case), not a
+    // separate lower-cased form, so every spelling that reaches one account shares one key.
     [Test]
-    public void PartitionKey_IsTheSha256HexOfTheTrimmedLowerCaseEmail()
+    public void PartitionKey_IsTheSha256HexOfTheCanonicalEmail()
     {
-        var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("person@example.com")));
+        var expected = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes("PERSON@EXAMPLE.COM")));
 
         var key = AuthEmailRateLimiter.PartitionKeyFor("  Person@Example.COM ");
 

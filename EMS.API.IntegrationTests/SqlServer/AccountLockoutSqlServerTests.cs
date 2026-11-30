@@ -158,6 +158,32 @@ public sealed class AccountLockoutSqlServerTests : SqlServerTestFixture
         }
     }
 
+    [Test]
+    public async Task B13_S5_UnicodeSpellingVariants_ReachTheSameUser_AndTheSameCounter()
+    {
+        // B13 round 2 (test report F1, review C1), on the real collation: dotless ı, long ſ and full-width spellings
+        // find the one stored user and share its one tier-1 counter for an address.
+        const string stored = "issue.b13s5@ems-tests.invalid";
+        var userId = await Seed.AddUserAsync(stored, Password);
+        var variants = new[]
+        {
+            "\u0131ssue.b13s5@ems-tests.invalid",            // dotless ı
+            "i\u017F\u017Fue.b13s5@em\u017F-te\u017Ft\u017F.invalid", // long ſ
+            "\uFF49\uFF53\uFF53ue.B13S5@EMS-TESTS.INVALID", // full-width ｉｓｓ, upper case
+        };
+
+        foreach (var variant in variants)
+            Assert.That(await SignInAsync(variant, Wrong, "10.135.1.1"), Is.EqualTo(HttpStatusCode.BadRequest), variant);
+        Assert.That(await SignInAsync(stored, Password, "10.135.1.1"), Is.EqualTo(HttpStatusCode.TooManyRequests),
+            "the three spellings used up the one tier-1 counter for this address");
+
+        var user = await FindUserAsync(stored);
+        Assert.That(user.Id, Is.EqualTo(userId));
+        Assert.That(user.FailedSignInCount, Is.EqualTo(3), "every spelling counted against the one user");
+        Assert.That(await SignInAsync(variants[1], Password, "10.135.1.2"), Is.EqualTo(HttpStatusCode.OK),
+            "a variant spelling with the right password signs in as the stored user");
+    }
+
     private async Task<HttpStatusCode> SignInAsync(string email, string password, string clientIp)
     {
         using var client = Factory.CreateAnonymousClient();

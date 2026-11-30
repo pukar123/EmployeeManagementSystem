@@ -330,7 +330,8 @@ jobs:
           fi
 
           # Migration history: one row per [Migration] attribute (catches a missing Designer file), newest last.
-          # The history table follows the context's default schema ("um"); dbo is checked as a fallback.
+          # The UM history table is [dbo].[__EFMigrationsHistory] (CI shows EF keeps it in dbo, not the context's
+          # default schema "um"); um is still checked first in case that ever changes.
           history_table=$(query "SELECT CASE WHEN OBJECT_ID(N'[um].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[um].[__EFMigrationsHistory]' WHEN OBJECT_ID(N'[dbo].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[dbo].[__EFMigrationsHistory]' ELSE 'missing' END;" | tr -d '\r ')
           migrations_dir="$GITHUB_WORKSPACE/Pukar.Usermanagement/Pukar.Usermanagement.Domain/Migrations"
           expected_count=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | wc -l)

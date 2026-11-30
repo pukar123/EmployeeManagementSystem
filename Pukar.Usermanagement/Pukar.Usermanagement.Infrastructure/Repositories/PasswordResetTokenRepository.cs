@@ -27,6 +27,12 @@ public sealed class PasswordResetTokenRepository : BaseRepository<PasswordResetT
             .OrderByDescending(x => x.CreatedAtUtc)
             .FirstOrDefaultAsync(cancellationToken);
 
+    public Task<int> CountCreatedSinceAsync(
+        int userId,
+        DateTime sinceUtc,
+        CancellationToken cancellationToken = default)
+        => Context.PasswordResetTokens.CountAsync(x => x.UserId == userId && x.CreatedAtUtc >= sinceUtc, cancellationToken);
+
     public async Task RevokeActiveForUserAsync(
         int userId,
         DateTime revokedAtUtc,

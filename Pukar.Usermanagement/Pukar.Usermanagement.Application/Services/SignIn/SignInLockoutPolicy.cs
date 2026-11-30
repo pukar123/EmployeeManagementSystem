@@ -11,10 +11,20 @@ namespace Pukar.Usermanagement.Application.Services.SignIn;
 /// <item>The n-th lockout since the last success or password reset lasts
 /// min(Base × Growth^(n − 1), Max): 1, 2, 4, 8, 15, 15 … minutes with the defaults. Never permanent.</item>
 /// <item>Attempts while locked change nothing.</item>
+/// <item>Lockout history lapses: <see cref="LockoutHistoryRetention"/> after the last lockout ended, the lockout count
+/// counts as zero again. Real accounts and shadow states follow the same rule, so they cannot be told apart over time
+/// (B13 round 2, review C4).</item>
 /// </list>
 /// </summary>
 public static class SignInLockoutPolicy
 {
+    /// <summary>How long the lockout count is remembered after the last lockout ended.</summary>
+    public static readonly TimeSpan LockoutHistoryRetention = TimeSpan.FromDays(1);
+
+    /// <summary>True when the lockout history has lapsed at <paramref name="nowUtc"/> (or there is none).</summary>
+    public static bool HistoryHasLapsed(SignInLockoutState state, DateTime nowUtc)
+        => state.LockoutEndUtc is not { } end || nowUtc >= end + LockoutHistoryRetention;
+
     /// <summary>True while <paramref name="nowUtc"/> is before the lockout end.</summary>
     public static bool IsLocked(SignInLockoutState state, DateTime nowUtc)
         => state.LockoutEndUtc is { } end && nowUtc < end;
@@ -28,6 +38,10 @@ public static class SignInLockoutPolicy
     {
         if (IsLocked(state, nowUtc))
             return new SignInLockoutResult(state, false, TimeSpan.Zero);
+
+        // Forget old lockouts on the same rule as shadow states.
+        if (state.LockoutEndUtc is not null && HistoryHasLapsed(state, nowUtc))
+            state = state with { LockoutCount = 0, LockoutEndUtc = null };
 
         var windowStart = state.FailedSignInWindowStartUtc;
         var count = state.FailedSignInCount;

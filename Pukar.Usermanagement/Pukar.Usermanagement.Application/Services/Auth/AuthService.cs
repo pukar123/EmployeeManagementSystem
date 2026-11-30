@@ -232,6 +232,11 @@ public sealed class AuthService : IAuthService
         if (latest is not null && latest.CreatedAtUtc.Add(cooldown) > utcNow)
             return;
 
+        // Cap across all addresses: at most MaxEmailsPerHour reset emails to one inbox per hour. Silent, like the cooldown.
+        var maxPerHour = Math.Max(1, _passwordResetOptions.MaxEmailsPerHour);
+        if (await _passwordResetTokens.CountCreatedSinceAsync(user.Id, utcNow.AddHours(-1), cancellationToken) >= maxPerHour)
+            return;
+
         await _passwordResetTokens.RevokeActiveForUserAsync(user.Id, utcNow, cancellationToken);
 
         var expirationMinutes = Math.Max(5, _passwordResetOptions.TokenExpirationMinutes);
