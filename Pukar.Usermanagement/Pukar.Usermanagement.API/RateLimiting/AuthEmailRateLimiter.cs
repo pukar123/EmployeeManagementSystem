@@ -1,13 +1,13 @@
-using System.Security.Cryptography;
-using System.Text;
 using System.Threading.RateLimiting;
 using Microsoft.Extensions.Options;
+using Pukar.Usermanagement.Application.Helpers;
 using Pukar.Usermanagement.Application.Options;
 
 namespace Pukar.Usermanagement.API.RateLimiting;
 
 /// <summary>
-/// Fixed-window limiters keyed by email, one per per-email policy.
+/// Fixed-window limiters keyed by email and client address, one per per-email policy (since B13 only
+/// forgot-password; failed sign-ins per email and address are counted by the sign-in service).
 /// Registered as a singleton owned by the host, so every host (and every test host) starts with
 /// fresh counters.
 /// <para>
@@ -21,7 +21,7 @@ namespace Pukar.Usermanagement.API.RateLimiting;
 public sealed class AuthEmailRateLimiter : IDisposable
 {
     /// <summary>Longest email that gets a per-email counter (the RFC 5321 path limit is 320 characters).</summary>
-    public const int MaxEmailLength = 320;
+    public const int MaxEmailLength = AuthEmailKey.MaxEmailLength;
 
     private readonly Dictionary<string, PartitionedRateLimiter<string>> _limiters;
     private readonly AuthRateLimitingOptions _options;
@@ -41,19 +41,19 @@ public sealed class AuthEmailRateLimiter : IDisposable
     /// which means "do not count this per email" (the per-IP limit and normal validation still apply,
     /// so the caller gets the same answer it would have got without this limiter).
     /// </summary>
-    public static string? PartitionKeyFor(string? email)
+    public static string? PartitionKeyFor(string? email) => AuthEmailKey.For(email);
+
+    /// <summary>
+    /// The counter key for (<paramref name="email"/>, <paramref name="clientAddress"/>) (B13): the email key and the
+    /// address, so one address can never use up another address's allowance. Null when the email gets no key.
+    /// </summary>
+    public static string? PartitionKeyFor(string? email, string clientAddress)
     {
-        if (email is null)
-            return null;
-
-        var normalized = email.Trim().ToLowerInvariant();
-        if (normalized.Length == 0 || normalized.Length > MaxEmailLength)
-            return null;
-
-        return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)));
+        var emailKey = AuthEmailKey.For(email);
+        return emailKey is null ? null : $"{emailKey}|{clientAddress}";
     }
 
-    /// <summary>Takes one permit for the counter <paramref name="partitionKey"/> (from <see cref="PartitionKeyFor"/>).</summary>
+    /// <summary>Takes one permit for the counter <paramref name="partitionKey"/> (from <see cref="PartitionKeyFor(string)"/>).</summary>
     public RateLimitLease AttemptAcquire(string policyName, string partitionKey)
     {
         if (!_limiters.TryGetValue(policyName, out var limiter))

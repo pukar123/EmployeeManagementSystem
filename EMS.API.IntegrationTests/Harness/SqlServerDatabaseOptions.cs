@@ -13,10 +13,15 @@ namespace EMS.API.IntegrationTests.Harness;
 /// Extra test-only interceptors for <c>AppDbContext</c>, added after the production <c>AuditSaveChangesInterceptor</c>
 /// (for example the one-shot clash in <c>SqlServer/OneShotClashInterceptor.cs</c>).
 /// </param>
+/// <param name="UserManagementInterceptors">
+/// Extra test-only interceptors for <c>UserManagementDbContext</c> (B13), for example the save gate in
+/// <c>SqlServer/SignInSaveGateInterceptor.cs</c>. Null or empty for none.
+/// </param>
 public sealed record SqlServerDatabaseOptions(
     string AppConnectionString,
     string UserManagementConnectionString,
-    IReadOnlyList<IInterceptor> AppInterceptors)
+    IReadOnlyList<IInterceptor> AppInterceptors,
+    IReadOnlyList<IInterceptor>? UserManagementInterceptors = null)
 {
     public override string ToString() => "SQL Server test databases (connection strings hidden)";
 }

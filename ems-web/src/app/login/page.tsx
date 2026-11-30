@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/providers/AuthProvider";
+import { passwordResetHint, shouldOfferPasswordReset } from "@/shared/api/api-errors";
 import { ApiAvailabilityAlert } from "@/shared/components/ApiAvailabilityAlert";
 import { Button } from "@/shared/components/Button";
 
@@ -91,6 +92,15 @@ export default function LoginPage() {
               </Link>
             </div>
             {error != null ? <ApiAvailabilityAlert error={error} /> : null}
+            {shouldOfferPasswordReset(error) ? (
+              <p className="-mt-2 text-sm text-muted-foreground">
+                {passwordResetHint.lead}{" "}
+                <Link href={passwordResetHint.href} className="font-medium text-primary hover:underline">
+                  {passwordResetHint.linkText}
+                </Link>{" "}
+                {passwordResetHint.trail}
+              </p>
+            ) : null}
             <Button type="submit" className="w-full" loading={submitting} disabled={submitting}>
               {submitting ? "Signing in…" : "Sign in"}
             </Button>

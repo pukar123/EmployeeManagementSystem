@@ -25,7 +25,7 @@ public sealed class AuthRateLimitingOptionsValidatorTests
         {
             Assert.That(options.Enabled, Is.True);
             AssertLimit(options.SignInPerIp, 20, 60);
-            AssertLimit(options.SignInPerEmail, 5, 300);
+            AssertLimit(options.SignInPerEmail, 5, 900);
             AssertLimit(options.RegisterPerIp, 5, 3600);
             AssertLimit(options.RefreshPerIp, 60, 60);
             AssertLimit(options.ForgotPasswordPerIp, 10, 900);

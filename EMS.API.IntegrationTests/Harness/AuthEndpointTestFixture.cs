@@ -103,6 +103,24 @@ public abstract class AuthEndpointTestFixture : AccessTestFixture
         return SendAsync(description, request, clientIp, origin: null, user: null);
     }
 
+    /// <summary>POSTs <paramref name="body"/> as JSON as <paramref name="user"/> from <paramref name="clientIp"/>.</summary>
+    protected Task<AuthCallResult> PostAsAsync(string description, TestUser user, string path, object body, string clientIp)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(JsonSerializer.Serialize(body, body.GetType(), ApiJson), Encoding.UTF8, "application/json"),
+        };
+        return SendAsync(description, request, clientIp, origin: null, user);
+    }
+
+    /// <summary>GETs <paramref name="path"/> with a raw bearer <paramref name="accessToken"/> from <paramref name="clientIp"/>.</summary>
+    protected Task<AuthCallResult> GetWithTokenAsync(string description, string accessToken, string path, string clientIp)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Get, path);
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", accessToken);
+        return SendAsync(description, request, clientIp, origin: null, user: null);
+    }
+
     /// <summary>GETs <paramref name="path"/> as <paramref name="user"/> from <paramref name="clientIp"/>.</summary>
     protected Task<AuthCallResult> GetAsAsync(string description, TestUser user, string path, string clientIp)
         => SendAsync(description, new HttpRequestMessage(HttpMethod.Get, path), clientIp, origin: null, user);

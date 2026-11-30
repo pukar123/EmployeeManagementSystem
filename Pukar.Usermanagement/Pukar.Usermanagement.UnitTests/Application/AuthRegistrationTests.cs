@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Pukar.Shared;
@@ -6,6 +7,7 @@ using Pukar.Usermanagement.Application.Services.Auth;
 using Pukar.Usermanagement.Application.Services.Email;
 using Pukar.Usermanagement.Application.Services.Jwt;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Contracts.Auth;
 using Pukar.Usermanagement.Domain.DbModels;
 using Pukar.Usermanagement.Domain.Repositories.Interface;
@@ -118,6 +120,9 @@ public sealed class AuthRegistrationTests
             Options.Create(new JwtTokenOptions()),
             Options.Create(new SmtpOptions()),
             Options.Create(new PasswordResetOptions()),
-            Options.Create(new RegistrationOptions { AllowSelfRegistration = allowSelfRegistration }));
+            Options.Create(new RegistrationOptions { AllowSelfRegistration = allowSelfRegistration }),
+            new Mock<ISignInLockoutService>(MockBehavior.Strict).Object,
+            new Mock<IPasswordResetRequestQueue>(MockBehavior.Strict).Object,
+            NullLogger<AuthService>.Instance);
     }
 }

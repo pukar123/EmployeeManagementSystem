@@ -1,10 +1,12 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Application.Services.Email;
 using Pukar.Usermanagement.Application.Services.Invitations;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Application.Services.Users;
 using Pukar.Usermanagement.Contracts.Invitations;
 using Pukar.Usermanagement.Contracts.Roles;
@@ -220,7 +222,16 @@ public class InvitationServiceTests
             .Options;
         db = new UserManagementDbContext(options);
 
-        var users = new UserAdminService(new UserRepository(db), new BcryptPasswordHasher());
+        var lockoutOptions = new SignInLockoutOptions();
+        var signInLockout = new SignInLockoutService(
+            new UserRepository(db),
+            new InMemorySignInAttemptStore(Options.Create(lockoutOptions)),
+            new SignInAccountLocks(),
+            TimeProvider.System,
+            Options.Create(lockoutOptions),
+            Options.Create(new AuthRateLimitingOptions()),
+            NullLogger<SignInLockoutService>.Instance);
+        var users = new UserAdminService(new UserRepository(db), new BcryptPasswordHasher(), signInLockout);
 
         return new InvitationService(
             new AccountInvitationRepository(db),

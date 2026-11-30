@@ -62,6 +62,12 @@ public abstract class SqlServerTestFixture : AccessTestFixture
     /// </summary>
     protected virtual IReadOnlyList<IInterceptor> CreateAppInterceptors(string appConnectionString) => [];
 
+    /// <summary>
+    /// Extra test-only interceptors for this fixture's <c>UserManagementDbContext</c> (B13). Called once, before the
+    /// host starts, with the User Management database's connection string.
+    /// </summary>
+    protected virtual IReadOnlyList<IInterceptor> CreateUserManagementInterceptors(string umConnectionString) => [];
+
     protected sealed override async Task<EmsApiFactory> StartFactoryAsync()
     {
         var variable = Environment.GetEnvironmentVariable(ConnectionVariable);
@@ -86,7 +92,9 @@ public abstract class SqlServerTestFixture : AccessTestFixture
             new SqlServerDatabaseOptions(
                 _appConnectionString,
                 _userManagementConnectionString,
-                CreateAppInterceptors(_appConnectionString)));
+                CreateAppInterceptors(_appConnectionString),
+                CreateUserManagementInterceptors(_userManagementConnectionString)),
+            ConfigureTestServices);
         try
         {
             Step("start the API host", () => factory.Services);

@@ -8,5 +8,8 @@ public interface IPasswordResetTokenRepository : IBaseRepository<PasswordResetTo
 
     Task<PasswordResetToken?> GetLatestForUserAsync(int userId, CancellationToken cancellationToken = default);
 
+    /// <summary>Reset tokens (one per reset email sent) created for the user at or after <paramref name="sinceUtc"/>.</summary>
+    Task<int> CountCreatedSinceAsync(int userId, DateTime sinceUtc, CancellationToken cancellationToken = default);
+
     Task RevokeActiveForUserAsync(int userId, DateTime revokedAtUtc, CancellationToken cancellationToken = default);
 }

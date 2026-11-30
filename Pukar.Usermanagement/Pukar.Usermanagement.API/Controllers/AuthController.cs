@@ -62,11 +62,15 @@ public class AuthController : ControllerBase
         }
     }
 
+    /// <summary>
+    /// Password sign-in. Wrong credentials get 400 "Invalid email or password.". Too many failed sign-ins for this
+    /// email from this address, or an account lockout (B13), get the shared 429 <c>rate_limited</c> answer with
+    /// <c>Retry-After</c>, the same whether or not the account exists.
+    /// </summary>
     [HttpPost("login")]
     [AllowAnonymous]
     [EnableRateLimiting(AuthRateLimitPolicies.SignIn)]
     [AuthRequestSizeLimit]
-    [EmailRateLimit(AuthRateLimitPolicies.SignInEmail)]
     [ProducesResponseType(typeof(AuthResponseModel), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status413PayloadTooLarge)]
@@ -77,8 +81,14 @@ public class AuthController : ControllerBase
     {
         try
         {
-            var result = await _auth.LoginAsync(request, ClientInfo(), cancellationToken);
+            var result = await _auth.LoginAsync(
+                request, ClientInfo(), ClientIpPartitionKey.From(HttpContext), cancellationToken);
             return Ok(result);
+        }
+        catch (TooManyAttemptsException ex)
+        {
+            await AuthRateLimitRejectionWriter.WriteAsync(HttpContext, ex.RetryAfter, ex.LimitName, cancellationToken);
+            return new EmptyResult();
         }
         catch (BusinessRuleException ex)
         {
@@ -120,6 +130,10 @@ public class AuthController : ControllerBase
         return NoContent();
     }
 
+    /// <summary>
+    /// Queues a password reset email for the background worker and answers 204 straight away (B13), whether or
+    /// not the email has an account.
+    /// </summary>
     [HttpPost("forgot-password")]
     [AllowAnonymous]
     [EnableRateLimiting(AuthRateLimitPolicies.ForgotPassword)]

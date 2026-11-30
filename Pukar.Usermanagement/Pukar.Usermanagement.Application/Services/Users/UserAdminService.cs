@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Pukar.Usermanagement.Contracts.Users;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Domain.DbModels;
 using Pukar.Usermanagement.Domain.Repositories.Interface;
 using Pukar.Shared;
@@ -11,11 +12,13 @@ public sealed class UserAdminService : IUserAdminService
 {
     private readonly IUserRepository _users;
     private readonly IPasswordHasher _passwordHasher;
+    private readonly ISignInLockoutService _signInLockout;
 
-    public UserAdminService(IUserRepository users, IPasswordHasher passwordHasher)
+    public UserAdminService(IUserRepository users, IPasswordHasher passwordHasher, ISignInLockoutService signInLockout)
     {
         _users = users;
         _passwordHasher = passwordHasher;
+        _signInLockout = signInLockout;
     }
 
     public async Task<IReadOnlyList<UserSummaryResponseModel>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -177,6 +180,8 @@ public sealed class UserAdminService : IUserAdminService
 
         entity.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
         entity.MustChangePassword = request.RequirePasswordChange;
+        // A new password ends any sign-in lockout straight away (B13), also for invitation acceptance.
+        _signInLockout.ClearAfterPasswordSet(entity);
         _users.Update(entity);
         await _users.SaveChangesAsync(cancellationToken);
         return true;

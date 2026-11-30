@@ -17,4 +17,9 @@ public sealed class UserRepository : BaseRepository<User>, IUserRepository
         return await Context.Set<User>()
             .FirstOrDefaultAsync(u => u.NormalizedEmail == normalizedEmail, cancellationToken);
     }
+
+    public async Task ReloadAsync(User user, CancellationToken cancellationToken = default)
+    {
+        await Context.Entry(user).ReloadAsync(cancellationToken);
+    }
 }

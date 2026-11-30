@@ -310,6 +310,46 @@ public sealed class UserManagementIntegrationTests
         Assert.That(json.RootElement.GetProperty("code").GetString(), Is.EqualTo("rate_limited"));
     }
 
+    [Test]
+    public async Task B13_UM_01_LockedAccount_Gets429_AndAnUnknownEmailGetsTheSameAnswers()
+    {
+        // The standalone host uses the same shared registrations as EMS.API (AC17). TestServer gives every request
+        // the same (empty) client address, so the per-address limit is turned off here and the account lockout is
+        // reached from one client.
+        RestartWithSettings(new Dictionary<string, string?>
+        {
+            ["AuthRateLimiting:Enabled"] = "false",
+            ["SignInLockout:AccountThreshold"] = "2",
+        });
+        await RegisterUserAsync("b13-um@example.com", "Password123!", "b13");
+
+        async Task<(HttpStatusCode Status, string Body, string? RetryAfter)> Attempt(string email, string password)
+        {
+            var response = await _client.PostAsJsonAsync("/api/auth/login", new LoginRequestModel { Email = email, Password = password });
+            return (response.StatusCode, await response.Content.ReadAsStringAsync(), response.Headers.RetryAfter?.Delta?.TotalSeconds.ToString());
+        }
+
+        var known = new[]
+        {
+            await Attempt("b13-um@example.com", "Wrong-password-1"),
+            await Attempt("b13-um@example.com", "Wrong-password-1"),
+            await Attempt("b13-um@example.com", "Password123!"),
+        };
+        var unknown = new[]
+        {
+            await Attempt("b13-um-nobody@example.com", "Wrong-password-1"),
+            await Attempt("b13-um-nobody@example.com", "Wrong-password-1"),
+            await Attempt("b13-um-nobody@example.com", "Password123!"),
+        };
+
+        Assert.That(known.Select(r => r.Status), Is.EqualTo(new[] { HttpStatusCode.BadRequest, HttpStatusCode.BadRequest, (HttpStatusCode)429 }));
+        Assert.That(unknown.Select(r => r.Status), Is.EqualTo(known.Select(r => r.Status)));
+        Assert.That(unknown.Take(2).Select(r => r.Body), Is.EqualTo(known.Take(2).Select(r => r.Body)));
+        using var json = JsonDocument.Parse(known[2].Body);
+        Assert.That(json.RootElement.GetProperty("code").GetString(), Is.EqualTo("rate_limited"));
+        Assert.That(known[2].RetryAfter, Is.Not.Null);
+    }
+
     /// <summary>
     /// Replaces this test's host with one that has extra settings (one host at a time, so the static
     /// Serilog logger is never set up by two hosts at once). TearDown disposes the replacement.

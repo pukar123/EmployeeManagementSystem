@@ -1,9 +1,22 @@
+using System.Security.Cryptography;
 using Pukar.Usermanagement.Application.Services.Password;
 
 namespace Pukar.Usermanagement.Infrastructure.Services;
 
 public sealed class BcryptPasswordHasher : IPasswordHasher
 {
+    private readonly Lazy<string> _dummyHash;
+
+    public BcryptPasswordHasher()
+    {
+        // Made on first use, once, with the same library default work factor as real hashes.
+        _dummyHash = new Lazy<string>(
+            () => HashPassword(Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))),
+            LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    public string DummyHash => _dummyHash.Value;
+
     public string HashPassword(string password)
     {
         return BCrypt.Net.BCrypt.HashPassword(password);

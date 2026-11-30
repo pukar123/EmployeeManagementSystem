@@ -39,7 +39,10 @@ The auth rate limits (`AuthRateLimiting`) are on, with production defaults, in e
 | `Auth/SignInPerIpLimitTests.cs` | B05: sign-in per-IP limit (3 in this host), the shared 429 shape, CORS headers on a 429, other endpoints unaffected. |
 | `Auth/PerEmailLimitTests.cs` | B05: per-email limits for sign-in and forgot-password (2 in this host), across IPs, with email normalisation, and no counter for an email over 320 characters. |
 | `Auth/OtherAuthEndpointLimitTests.cs` | B05: per-IP limits for forgot-password, refresh, reset-password and invitation acceptance (2 each in this host). |
-| `Auth/RateLimitingDisabledTests.cs` | B05: `AuthRateLimiting:Enabled = false` turns every limit off. |
+| `Auth/RateLimitingDisabledTests.cs` | B05: `AuthRateLimiting:Enabled = false` turns every limit off (B13_15b: including failed sign-ins per email and address). |
+| `Auth/AccountLockoutTests.cs` | B13: sign-in lockout end to end with a fake clock, counted password checks, a gated email sender and a counted forgot-password queue. |
+| `Auth/SignInLockoutDisabledTests.cs` | B13_15a: `SignInLockout:Enabled = false` never locks. |
+| `SqlServer/AccountLockoutSqlServerTests.cs` | B13_S1–S4: lockout columns after migration, case forms, parallel failures and serialised saves (`SqlServer/SignInSaveGateInterceptor.cs`). |
 | `Auth/AuthRequestSizeTests.cs` | B05 review: a body over 16 KB on any anonymous auth action gets 413; normal bodies are unaffected. |
 | `SqlServer/SqlServerHarnessTests.cs` | B27-01 (SQL Server): both test databases exist, every EMS and User Management migration is applied (none pending), and the RBAC seed ran. |
 | `SqlServer/LeaveConcurrencyTests.cs` | B27-02 to B27-04 (SQL Server): a stale second save of a leave request throws `DbUpdateConcurrencyException` and the first change and a new `RowVersion` are kept; an approve that meets a test-only one-shot clash (`SqlServer/OneShotClashInterceptor.cs`, generalised in B12) returns 409 with the conflict message and saves neither the status nor the balance deduction; the same approve without the clash returns 200 and deducts the balance. |

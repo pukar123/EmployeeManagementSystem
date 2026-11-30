@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace EMS.API.IntegrationTests.Harness;
 
@@ -26,6 +27,14 @@ public abstract class AccessTestFixture
     /// </summary>
     protected virtual IReadOnlyDictionary<string, string?>? HostSettings => null;
 
+    /// <summary>
+    /// Extra test-only service changes for this fixture's API, applied after the harness's own (for example a fake
+    /// clock or a counting password hasher, B13). The default changes nothing.
+    /// </summary>
+    protected virtual void ConfigureTestServices(IServiceCollection services)
+    {
+    }
+
     [OneTimeSetUp]
     public async Task StartApiAsync()
     {
@@ -47,7 +56,7 @@ public abstract class AccessTestFixture
     /// </summary>
     protected virtual async Task<EmsApiFactory> StartFactoryAsync()
     {
-        var factory = new EmsApiFactory(HostSettings);
+        var factory = new EmsApiFactory(HostSettings, configureTestServices: ConfigureTestServices);
         await factory.InitialiseAsync();
         return factory;
     }

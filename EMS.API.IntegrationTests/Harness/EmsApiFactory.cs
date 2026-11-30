@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Pukar.Usermanagement.Application.Options;
+using Pukar.Usermanagement.Application.Services.Auth;
 using Pukar.Usermanagement.Application.Services.Email;
 using Pukar.Usermanagement.Application.Services.Jwt;
 using Pukar.Usermanagement.Domain.Database;
@@ -58,6 +59,7 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
     private readonly string _userManagementDatabaseName = $"um-access-tests-{Guid.NewGuid():N}";
     private readonly IReadOnlyDictionary<string, string?> _settings;
     private readonly SqlServerDatabaseOptions? _sqlServer;
+    private readonly Action<IServiceCollection>? _configureTestServices;
     private readonly string _tempRoot = Path.Combine(Path.GetTempPath(), $"ems-tests-{Guid.NewGuid():N}");
 
     /// <param name="settings">
@@ -68,10 +70,17 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
     /// When given, both DbContexts use these SQL Server databases (B27) instead of InMemory. The factory never creates,
     /// migrates or seeds them: <see cref="SqlServerTestFixture"/> does that, and <see cref="InitialiseAsync"/> must not be called.
     /// </param>
-    public EmsApiFactory(IReadOnlyDictionary<string, string?>? settings = null, SqlServerDatabaseOptions? sqlServer = null)
+    /// <param name="configureTestServices">
+    /// Extra service changes for this host only, applied after the harness's own (for example a fake clock, B13).
+    /// </param>
+    public EmsApiFactory(
+        IReadOnlyDictionary<string, string?>? settings = null,
+        SqlServerDatabaseOptions? sqlServer = null,
+        Action<IServiceCollection>? configureTestServices = null)
     {
         _settings = settings ?? new Dictionary<string, string?>();
         _sqlServer = sqlServer;
+        _configureTestServices = configureTestServices;
         WebRootPath = Path.Combine(_tempRoot, "wwwroot");
         PrivateRootPath = Path.Combine(_tempRoot, "private");
         Directory.CreateDirectory(WebRootPath);
@@ -131,6 +140,22 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         var db = scope.ServiceProvider.GetRequiredService<UserManagementDbContext>();
         await change(db, scope.ServiceProvider);
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// Waits until the forgot-password background queue (B13) is empty and its worker has finished every item, polling
+    /// with a time limit (never a fixed sleep). Fails the test when the limit passes first.
+    /// </summary>
+    public async Task WaitForPasswordResetQueueAsync(TimeSpan? timeout = null)
+    {
+        var queue = Services.GetRequiredService<IPasswordResetRequestQueue>();
+        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(30));
+        while (queue.PendingCount > 0)
+        {
+            if (DateTime.UtcNow > deadline)
+                Assert.Fail($"The password reset queue still had {queue.PendingCount} item(s) after the time limit.");
+            await Task.Delay(TimeSpan.FromMilliseconds(20));
+        }
     }
 
     /// <summary>A client that sends whatever token <paramref name="user"/> calls for.</summary>
@@ -195,6 +220,8 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
             RecordRoleSyncs(services);
 
             services.AddSingleton<IStartupFilter, TestClientIpStartupFilter>();
+
+            _configureTestServices?.Invoke(services);
         });
     }
 
@@ -273,6 +300,7 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
                 sql => sql.MigrationsAssembly(typeof(AppDbContext).Assembly.GetName().Name!)));
 
         services.AddDbContext<UserManagementDbContext>(options => options
+            .AddInterceptors(sqlServer.UserManagementInterceptors ?? [])
             .UseSqlServer(
                 sqlServer.UserManagementConnectionString,
                 sql => sql.MigrationsAssembly(typeof(UserManagementDbContext).Assembly.GetName().Name!)));

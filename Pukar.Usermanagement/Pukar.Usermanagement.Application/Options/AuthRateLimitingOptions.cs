@@ -3,7 +3,8 @@ namespace Pukar.Usermanagement.Application.Options;
 /// <summary>
 /// Limits for the anonymous sign-in and password-recovery endpoints (section <c>AuthRateLimiting</c>).
 /// Per-IP limits use the connection's remote address only; forwarded headers are never trusted.
-/// Per-email limits use the normalised email from the request body, across all IPs.
+/// Per-email limits use the normalised email from the request body together with the client address
+/// (B13), so one address can never use them to keep another person out.
 /// </summary>
 public sealed class AuthRateLimitingOptions
 {
@@ -15,8 +16,11 @@ public sealed class AuthRateLimitingOptions
     /// <summary><c>POST /api/auth/login</c>, per client IP.</summary>
     public FixedWindowLimitOptions SignInPerIp { get; set; } = FixedWindowLimitOptions.Of(20, 60);
 
-    /// <summary><c>POST /api/auth/login</c>, per normalised email across all IPs.</summary>
-    public FixedWindowLimitOptions SignInPerEmail { get; set; } = FixedWindowLimitOptions.Of(5, 300);
+    /// <summary>
+    /// <c>POST /api/auth/login</c>: <b>failed</b> sign-ins per (normalised email, client address) (B13).
+    /// Successful sign-ins never count. Checked in the sign-in service, not in the middleware.
+    /// </summary>
+    public FixedWindowLimitOptions SignInPerEmail { get; set; } = FixedWindowLimitOptions.Of(5, 900);
 
     /// <summary><c>POST /api/auth/register</c>, per client IP (only matters when registration is on).</summary>
     public FixedWindowLimitOptions RegisterPerIp { get; set; } = FixedWindowLimitOptions.Of(5, 3600);
@@ -27,7 +31,7 @@ public sealed class AuthRateLimitingOptions
     /// <summary><c>POST /api/auth/forgot-password</c>, per client IP.</summary>
     public FixedWindowLimitOptions ForgotPasswordPerIp { get; set; } = FixedWindowLimitOptions.Of(10, 900);
 
-    /// <summary><c>POST /api/auth/forgot-password</c>, per normalised email across all IPs.</summary>
+    /// <summary><c>POST /api/auth/forgot-password</c>, every request per (normalised email, client address) (B13).</summary>
     public FixedWindowLimitOptions ForgotPasswordPerEmail { get; set; } = FixedWindowLimitOptions.Of(3, 3600);
 
     /// <summary>
