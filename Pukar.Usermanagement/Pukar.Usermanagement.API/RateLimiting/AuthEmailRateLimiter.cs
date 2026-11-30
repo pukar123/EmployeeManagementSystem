@@ -53,7 +53,7 @@ public sealed class AuthEmailRateLimiter : IDisposable
         return emailKey is null ? null : $"{emailKey}|{clientAddress}";
     }
 
-    /// <summary>Takes one permit for the counter <paramref name="partitionKey"/> (from <see cref="PartitionKeyFor"/>).</summary>
+    /// <summary>Takes one permit for the counter <paramref name="partitionKey"/> (from <see cref="PartitionKeyFor(string)"/>).</summary>
     public RateLimitLease AttemptAcquire(string policyName, string partitionKey)
     {
         if (!_limiters.TryGetValue(policyName, out var limiter))

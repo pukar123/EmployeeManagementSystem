@@ -50,7 +50,7 @@ public sealed class InMemorySignInAttemptStoreTests
 
         var results = Enumerable.Range(0, 10)
             .AsParallel()
-            .Select(_ => store.TryReserve(KeyE, "a", Limit, Start, out _))
+            .Select(attempt => store.TryReserve(KeyE, "a", Limit, Start, out _))
             .ToList();
 
         Assert.That(results.Count(r => r), Is.EqualTo(3));
