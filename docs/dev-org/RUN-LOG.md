@@ -183,3 +183,18 @@
 - PR: see the B12 pull request into development
 - Needs the CEO: when you deploy this, before the next accrual either skip accrual until next month or follow docs/leave-accrual-runs-backfill.md once; delete throwaway branches `probe/b01-ci-failure`, `probe/b02-pending-model`, `probe/b03-failing-case`, `probe/b27-misconfigured` on GitHub.
 
+
+## 2026-12-01 — B13 Account lockout after repeated failed sign-ins
+- Outcome: Done (3 build rounds after the Tester and Reviewer found problems)
+- What changed:
+  - Wrong passwords are now limited in two layers. One device can try a given email 5 times in 15 minutes. After 15 failures in 15 minutes from anywhere, the account is locked for 1 minute, then 2, 4, 8, up to 15 minutes at most. Nobody is ever locked out for good.
+  - The message is the same whether or not the email exists, the response takes the same time, and the login screen points to "Forgot password".
+  - A successful sign-in, a password reset, an admin setting a password or accepting an invitation clears the count. Lock history is forgotten a day after the last lock.
+  - "Forgot password" now answers straight away and sends the email in the background, still at most 3 reset emails an hour to one inbox.
+  - Look-alike spellings of an email (different letter case, unusual letters, invisible characters) can no longer be used to get extra attempts or to find out whether an account exists. Only the exact email signs in.
+  - Database change: lockout columns on users (applied and checked automatically on GitHub).
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all four GitHub checks green: 975 .NET tests passed plus all 23 real SQL Server tests (including new ones proving the look-alike spellings can't touch the real account); 94 frontend tests; migrations apply cleanly with no pending changes.
+- Reviewer: strengths — careful design that never locks anyone out permanently and doesn't reveal which emails exist. Three problems introduced were fixed before merge (look-alike spellings, the weakened "forgot password" email limit, lock history giving away real accounts). Remaining: a determined attacker with many addresses can still block new sign-ins of a known account for a while (new task B43); the lock works on one server only plus small edge cases (new task B44); storing emails in one exact form in the database (new task B45); a line added to B32.
+- PR: see the B13 pull request into development
+- Needs the CEO: nothing new. When deploying, any user whose email has non-English letters and was saved before this change may need an admin to re-save their email (B45 will make this automatic). Still open: delete the throwaway `probe/*` branches on GitHub and pause the old "EMS daily build" scheduled task.

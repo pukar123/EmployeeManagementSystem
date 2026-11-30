@@ -195,12 +195,13 @@ Acceptance:
 - Unit tests cover first run, repeat run and a concurrency conflict.
 
 ## B13 — Account lockout after repeated failed sign-ins
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, migration, frontend
 Depends-on: B05
 Sources: C7
 Goal: Add progressive lockout in User Management: after a set number of failed sign-ins, the account is locked for a short, growing period. A successful sign-in or password reset clears the count. The login screen explains the lockout without revealing whether the email exists.
+Done-note: 2026-12-01 feature/b13-account-lockout
 Acceptance:
 - (Reviewer 2026-11-28) The SQL Server fixture can add interceptors to the User Management database as well, if lockout tests need one.
 - (Reviewer 2026-11-21) Per-email sign-in and forgot-password limits count only failed attempts, keyed per email and address, so nobody can keep a known user (e.g. the admin) locked out by spamming their email.
@@ -457,6 +458,7 @@ Depends-on: B05
 Sources: Reviewer 2026-11-21 (B05 review)
 Goal: The sign-in rate limits key on the connection address. Behind Docker Desktop, the Next.js proxy or a reverse proxy, every user looks like the same address (or "unknown"), so one attacker could block sign-in for everyone with about 21 requests a minute. Separately, each IPv6 address gets its own bucket, so an attacker with a /64 range can bypass per-address limits. Add trusted forwarded-header handling with known proxies/networks from configuration (never trust forwarded headers by default), group IPv6 addresses by /64 and map IPv4-mapped addresses, and log a warning when the address is unknown. Do with or before B14.
 Acceptance:
+- (Reviewer 2026-12-01) The B13 per-(email, address) sign-in limit and lockout counters key on the real client address once trusted proxies are set, with IPv6 grouped by /64, so many addresses behind one proxy cannot spread failures.
 - With a configured trusted proxy, limits key on the real client address; without one, forwarded headers are ignored.
 - Two IPv6 addresses in the same /64 share a bucket.
 - Integration tests cover both, and the Docker/compose setup documents the proxy setting.
@@ -582,3 +584,39 @@ Acceptance:
 - Changing a rule from monthly to yearly (and back) mid-year neither skips nor doubles leave.
 - Unit tests cover each example; existing B12 run-record behaviour is unchanged.
 
+## B43 — Let the real owner sign in while their account is under attack
+Status: Todo
+Risk: High
+Areas: backend, frontend
+Depends-on: B13
+Sources: Reviewer 2026-12-01 (B13 review, C2)
+Goal: Since B13, an attacker with about 12 addresses (then 3–6 per lock) can keep a known account, such as the admin, from starting new sign-ins, and a password reset gives every attacker address its allowance back. Existing sessions keep working. Let the genuine owner get in: finishing a password reset signs them in directly, and a device that signed in successfully before can bypass the account lock (a signed trusted-device cookie), while attacker addresses keep their limits after a reset.
+Acceptance:
+- Completing a password reset signs the user in, even while the account is locked.
+- A trusted device can sign in with the right password during a lock; an untrusted one cannot.
+- A reset does not clear other addresses' failure limits.
+- Tests cover each case and the generic message for unknown emails is unchanged.
+
+## B44 — Harden the sign-in lockout for several servers and edge cases
+Status: Todo
+Risk: Medium
+Areas: backend
+Depends-on: B13
+Sources: Reviewer 2026-12-01 (B13 review, C5–C12); Tester 2026-12-01 (F2, F4)
+Goal: The B13 lock and its in-memory counters work within one running copy of the API only, which is fine today. Before running more than one copy, move the counters to shared storage. Also tidy the small gaps: a reset and a failure write can race; attempts already in progress can slip past a fresh lock; the reset queue silently drops a request when full (log it); Retry-After can be wrong on parallel bursts; a dropped connection skips the failure count; there is no overall cap on counter entries; shadow history for unknown emails is lost after a restart; the dummy password hash is created lazily (small timing gap); sign-in success doesn't re-check a lock starting at the same moment.
+Acceptance:
+- Counters and locks are shared between API copies (or start-up refuses more than one copy without shared storage).
+- Each listed gap has a test or a documented decision.
+- Counter memory stays bounded under a flood of distinct emails and addresses.
+
+## B45 — One email form in the database for sign-in and duplicates
+Status: Todo
+Risk: High
+Areas: backend, migration
+Depends-on: B13
+Sources: Tester 2026-12-01 (B13 round 2 and 3); Reviewer 2026-12-01 (C1)
+Goal: B13 made sign-in accept a user only on an exact match of the canonical email form, because SQL Server's default collation treats some different spellings (ß/ss, æ/ae, invisible characters) as equal. Registration and admin create/update still check duplicates with that collation. Make the stored NormalizedEmail use a binary collation with a unique index, re-save any non-ASCII emails stored before B13 in the canonical form, and check duplicates by the canonical form.
+Acceptance:
+- Migration sets a binary collation on NormalizedEmail and keeps it unique; it applies cleanly on SQL Server.
+- A one-off step re-saves existing non-ASCII emails in canonical form; ASCII emails are unchanged.
+- Duplicate checks at registration and admin create/update use the canonical form; tests on SQL Server cover ß/ss and invisible-character spellings.
