@@ -63,6 +63,33 @@ public sealed class AuthLoginLockoutTests
         Assert.That(saved.LastFailedSignInAtUtc, Is.Null);
     }
 
+    [TestCase("stra\u00DFe@example.com", TestName = "B13_R3 sharp s spelling takes the unknown path")]
+    [TestCase("str\u00E6sse@example.com", TestName = "B13_R3 ae ligature spelling takes the unknown path")]
+    [TestCase("stra\u2060sse@example.com", TestName = "B13_R3 word joiner spelling takes the unknown path")]
+    public async Task B13_R3_CollationOnlyMatch_IsTreatedAsUnknown(string variant)
+    {
+        // The database collation may return the "strasse"/"straesse" row for these spellings; the service must accept a row
+        // only when its stored NormalizedEmail is exactly the canonical form, otherwise use the unknown-email path.
+        using var context = NewContext();
+        var real = await context.AddUserAsync("strasse@example.com", Password);
+        var users = new Mock<IUserRepository>();
+        users.Setup(u => u.GetByNormalizedEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(real);
+        var service = context.CreateAuthService(users.Object);
+
+        var ex = Assert.ThrowsAsync<BusinessRuleException>(() => service.LoginAsync(
+            new LoginRequestModel { Email = variant, Password = Password }, null, AddressA));
+
+        Assert.That(ex!.Message, Is.EqualTo("Invalid email or password."));
+        Assert.That(context.Hasher.VerifiedAgainst, Is.EqualTo(new[] { context.Hasher.DummyHash }), "one dummy check, as for an unknown email");
+        var saved = context.ReadUser(real.Id);
+        Assert.That(saved.FailedSignInCount, Is.EqualTo(0), "the real account's counter is not touched");
+        Assert.That(saved.LastFailedSignInAtUtc, Is.Null);
+        Assert.That(context.Store.GetShadowState(AuthEmailKey.For(variant)!, context.Clock.UtcNow).FailedSignInCount, Is.EqualTo(1),
+            "the failure went to the variant's own shadow state");
+        users.Verify(u => u.Update(It.IsAny<User>()), Times.Never);
+        users.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
+    }
+
     [Test]
     public async Task B13_U7_LockedUser_RightPassword_IsRefusedWithTheTimeLeft_WithoutACheckOrAWrite()
     {

@@ -115,7 +115,7 @@ public sealed class AuthService : IAuthService
         using var attempt = _signInLockout.BeginAttempt(request.Email, clientAddress);
 
         var normalized = EmailNormalizer.Normalize(request.Email);
-        var user = await _users.GetByNormalizedEmailAsync(normalized, cancellationToken);
+        var user = ExactMatch(await _users.GetByNormalizedEmailAsync(normalized, cancellationToken), normalized);
         var activeUser = user is { IsActive: true } ? user : null;
 
         // Tier 2 (account or shadow lockout): no password check while locked.
@@ -222,7 +222,7 @@ public sealed class AuthService : IAuthService
         if (string.IsNullOrWhiteSpace(normalizedEmail))
             return;
 
-        var user = await _users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
+        var user = ExactMatch(await _users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken), normalizedEmail);
         if (user is null || !user.IsActive)
             return;
 
@@ -309,6 +309,15 @@ public sealed class AuthService : IAuthService
 
         await _refreshTokens.RevokeAllForUserAsync(token.UserId, utcNow, cancellationToken);
     }
+
+    /// <summary>
+    /// The user only when its stored <c>NormalizedEmail</c> is exactly (ordinal) the canonical form that was asked for
+    /// (B13 round 3). The database's collation also treats some other spellings as equal (for example ß/ss, æ/ae, or
+    /// ignored characters such as U+2060); those must take the unknown-email path, so every account has exactly one
+    /// limiter key and shadow state, and a spelling can never reach an account under a second key.
+    /// </summary>
+    private static User? ExactMatch(User? user, string canonicalEmail)
+        => user is not null && string.Equals(user.NormalizedEmail, canonicalEmail, StringComparison.Ordinal) ? user : null;
 
     private static string HashOpaqueToken(string rawToken)
         => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));

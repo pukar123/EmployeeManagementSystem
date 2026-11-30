@@ -180,6 +180,27 @@ public sealed class AuthPasswordResetTests
     }
 
     [Test]
+    public async Task B13_R3_ProcessPasswordResetRequestAsync_CollationOnlyMatch_SendsNothing()
+    {
+        var real = new User
+        {
+            Email = "strasse@example.com",
+            NormalizedEmail = "STRASSE@EXAMPLE.COM",
+            PasswordHash = "existing-hash",
+            IsActive = true,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        var users = new Mock<IUserRepository>();
+        users.Setup(u => u.GetByNormalizedEmailAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(real);
+        var service = CreateService(out var db, out var email, out _, users.Object);
+
+        await service.ProcessPasswordResetRequestAsync("STRA\u00DFE@EXAMPLE.COM");
+
+        Assert.That(email.Messages, Is.Empty, "no reset email to the real inbox for a spelling the collation alone matches");
+        Assert.That(db.PasswordResetTokens.Count(), Is.EqualTo(0));
+    }
+
+    [Test]
     public async Task B13_U13_ProcessPasswordResetRequestAsync_SmtpFailure_IsLoggedNotThrown()
     {
         var service = CreateService(out var db, out var email);

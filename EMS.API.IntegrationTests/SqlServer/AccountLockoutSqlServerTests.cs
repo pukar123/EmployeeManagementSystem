@@ -184,6 +184,67 @@ public sealed class AccountLockoutSqlServerTests : SqlServerTestFixture
             "a variant spelling with the right password signs in as the stored user");
     }
 
+    [Test]
+    public async Task B13_S6_CollationOnlySpellings_TakeTheUnknownPath_AndNeverTouchTheRealAccount()
+    {
+        // B13 round 3 (test report R2-1): the default collation may treat ß/ss, æ/ae and ignorable characters such as
+        // U+2060 as equal. Such spellings must not reach the real account: same answers as an unknown email, no change
+        // to the real account's counter or lockout, and no reset email to the real inbox.
+        const string stored = "aesse.b13s6@ems-tests.invalid";
+        var userId = await Seed.AddUserAsync(stored, Password);
+        var variants = new[]
+        {
+            "ae\u00DFe.b13s6@ems-tests.invalid",     // ß for ss
+            "\u00E6sse.b13s6@ems-tests.invalid",     // æ for ae
+            "ae\u2060sse.b13s6@ems-tests.invalid",   // word joiner
+            "aes\u00ADse.b13s6@ems-tests.invalid",   // soft hyphen
+        };
+
+        var address = 0;
+        foreach (var variant in variants)
+        {
+            // 3 failures per spelling, each from its own address: under the old behaviour these would add up on the
+            // real row (12 > 7) and lock it.
+            for (var attempt = 0; attempt < 3; attempt++)
+                Assert.That(await SignInAsync(variant, Wrong, $"10.136.1.{++address}"), Is.EqualTo(HttpStatusCode.BadRequest), variant);
+            Assert.That(await SignInAsync(variant, Password, $"10.136.2.{address}"), Is.EqualTo(HttpStatusCode.BadRequest),
+                $"{variant}: even the right password is an unknown email");
+        }
+
+        var user = await FindUserAsync(stored);
+        Assert.Multiple(() =>
+        {
+            Assert.That(user.Id, Is.EqualTo(userId));
+            Assert.That(user.FailedSignInCount, Is.EqualTo(0), "the real account's counter is untouched");
+            Assert.That(user.LockoutCount, Is.EqualTo(0));
+            Assert.That(user.LockoutEndUtc, Is.Null);
+            Assert.That(user.LastFailedSignInAtUtc, Is.Null);
+        });
+        Assert.That(await SignInAsync(stored, Password, "10.136.3.1"), Is.EqualTo(HttpStatusCode.OK), "the owner still signs in");
+
+        foreach (var variant in variants)
+            Assert.That(await PostJsonAsync("/api/auth/forgot-password", new ForgotPasswordRequestModel { Email = variant }, "10.136.4.1"),
+                Is.EqualTo(HttpStatusCode.NoContent));
+        await Factory.WaitForPasswordResetQueueAsync();
+        var tokens = await Factory.QueryUserManagementDatabaseAsync(db => db.PasswordResetTokens.CountAsync(t => t.UserId == userId));
+        Assert.That(tokens, Is.EqualTo(0), "no reset email to the real inbox");
+    }
+
+    private async Task<HttpStatusCode> PostJsonAsync(string path, object body, string clientIp)
+    {
+        using var client = Factory.CreateAnonymousClient();
+        using var request = new HttpRequestMessage(HttpMethod.Post, path)
+        {
+            Content = new StringContent(
+                JsonSerializer.Serialize(body, body.GetType(), new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+                Encoding.UTF8,
+                "application/json"),
+        };
+        request.Headers.Add(TestClientIpStartupFilter.HeaderName, clientIp);
+        using var response = await client.SendAsync(request);
+        return response.StatusCode;
+    }
+
     private async Task<HttpStatusCode> SignInAsync(string email, string password, string clientIp)
     {
         using var client = Factory.CreateAnonymousClient();
