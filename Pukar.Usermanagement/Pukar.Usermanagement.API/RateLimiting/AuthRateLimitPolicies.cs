@@ -4,8 +4,9 @@ namespace Pukar.Usermanagement.API.RateLimiting;
 
 /// <summary>
 /// Names of the auth rate-limit policies and the setting each one reads.
-/// Per-IP policies run in the ASP.NET Core rate limiter middleware; per-email policies run in
-/// <see cref="Filters.EmailRateLimitAttribute"/> after model binding.
+/// Per-IP policies run in the ASP.NET Core rate limiter middleware; the forgot-password per-(email, address)
+/// policy runs in <see cref="Filters.EmailRateLimitAttribute"/> after model binding. Failed sign-ins per
+/// (email, address) (<see cref="SignInEmail"/>, B13) are counted by the sign-in service itself.
 /// </summary>
 public static class AuthRateLimitPolicies
 {
@@ -22,8 +23,8 @@ public static class AuthRateLimitPolicies
     public static IReadOnlyList<string> PerIpPolicies { get; } =
         [SignIn, Register, Refresh, ForgotPassword, ResetPassword, AcceptInvitation];
 
-    /// <summary>Policies partitioned by normalised email (action filter).</summary>
-    public static IReadOnlyList<string> PerEmailPolicies { get; } = [SignInEmail, ForgotPasswordEmail];
+    /// <summary>Policies partitioned by (normalised email, client address) in the action filter.</summary>
+    public static IReadOnlyList<string> PerEmailPolicies { get; } = [ForgotPasswordEmail];
 
     /// <summary>The configured limit for <paramref name="policyName"/>.</summary>
     public static FixedWindowLimitOptions LimitFor(string policyName, AuthRateLimitingOptions options)

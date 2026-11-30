@@ -7,7 +7,8 @@ using Microsoft.Extensions.Logging;
 namespace Pukar.Usermanagement.API.RateLimiting;
 
 /// <summary>
-/// Writes the one 429 response used by every auth limit (middleware and per-email filter alike):
+/// Writes the one 429 response used by every auth limit (middleware, per-email filter and the sign-in
+/// failure limits and account lockout of B13 alike):
 /// a whole-second <c>Retry-After</c> header and <c>{ code, message, retryAfterSeconds }</c>.
 /// The response is the same whether or not the account exists.
 /// </summary>
@@ -18,7 +19,7 @@ public static class AuthRateLimitRejectionWriter
 
     private const string LoggerCategory = "Pukar.Usermanagement.RateLimiting";
 
-    public static async Task WriteAsync(
+    public static Task WriteAsync(
         HttpContext httpContext,
         RateLimitLease lease,
         TimeSpan fallbackWindow,
@@ -26,6 +27,19 @@ public static class AuthRateLimitRejectionWriter
         CancellationToken cancellationToken)
     {
         var retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var fromLease) ? fromLease : fallbackWindow;
+        return WriteAsync(httpContext, retryAfter, policyName, cancellationToken);
+    }
+
+    /// <summary>
+    /// Writes the shared 429 for a known wait, e.g. a sign-in refused by the per-(email, address) failure limit or
+    /// by an account lockout (B13). Same body, header and log line as every other auth limit.
+    /// </summary>
+    public static async Task WriteAsync(
+        HttpContext httpContext,
+        TimeSpan retryAfter,
+        string policyName,
+        CancellationToken cancellationToken)
+    {
         var retryAfterSeconds = ToWholeSeconds(retryAfter);
 
         // Policy and path only: never the email, password or token from the request.

@@ -80,10 +80,18 @@ jobs:
     env:
       MSSQL_SA_PASSWORD: CiOnly-Throwaway-Pw1
       CI_DATABASE: EMS_CI_Migrations
+      UM_CI_DATABASE: UM_CI_Migrations
       EF_ARGS: >-
         --project ../EMS.Domain/EMS.Domain.csproj
         --startup-project EMS.API.csproj
         --context AppDbContext
+        --configuration Release
+        --no-build
+      # B13: the User Management context, with EMS.API (which hosts UM in-process) as the startup project.
+      UM_EF_ARGS: >-
+        --project ../Pukar.Usermanagement/Pukar.Usermanagement.Domain/Pukar.Usermanagement.Domain.csproj
+        --startup-project EMS.API.csproj
+        --context UserManagementDbContext
         --configuration Release
         --no-build
     services:
@@ -262,6 +270,83 @@ jobs:
           else
             echo "::error title=Legacy drop marker check failed::Expected the marker table to be absent; query returned '$marker'"
             failed=1
+          fi
+
+          exit $failed
+
+      # B13: the same checks for the User Management context (its own database, schema "um").
+      - name: Check for pending model changes (User Management)
+        run: |
+          set +e
+          dotnet ef migrations has-pending-model-changes $UM_EF_ARGS > "$RUNNER_TEMP/um-ef-pending.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/um-ef-pending.log"
+          if [ $status -ne 0 ]; then
+            bash ../.github/scripts/log-annotation.sh "Pending model changes (User Management)" "$RUNNER_TEMP/um-ef-pending.log" 40
+            exit 1
+          fi
+          echo "::notice title=Pending model changes (User Management)::$(tail -n 1 "$RUNNER_TEMP/um-ef-pending.log")"
+
+      - name: Apply all User Management migrations to an empty database
+        run: |
+          set +e
+          connection="Server=localhost,1433;Database=$UM_CI_DATABASE;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
+          dotnet ef database update $UM_EF_ARGS --connection "$connection" > "$RUNNER_TEMP/um-ef-update.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/um-ef-update.log"
+          if [ $status -ne 0 ]; then
+            bash ../.github/scripts/log-annotation.sh "User Management migrations failed to apply" "$RUNNER_TEMP/um-ef-update.log" 40
+            exit 1
+          fi
+          dotnet ef migrations list $UM_EF_ARGS --connection "$connection" > "$RUNNER_TEMP/um-ef-list.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/um-ef-list.log"
+          if [ $status -ne 0 ]; then
+            bash ../.github/scripts/log-annotation.sh "User Management migrations list failed" "$RUNNER_TEMP/um-ef-list.log"
+            exit 1
+          fi
+          if grep -q "(Pending)" "$RUNNER_TEMP/um-ef-list.log"; then
+            grep "(Pending)" "$RUNNER_TEMP/um-ef-list.log" > "$RUNNER_TEMP/um-ef-pending-list.log"
+            bash ../.github/scripts/log-annotation.sh "User Management migrations still pending after update" "$RUNNER_TEMP/um-ef-pending-list.log"
+            exit 1
+          fi
+
+      - name: Verify User Management schema and history
+        run: |
+          failed=0
+          query() {
+            docker exec "${{ job.services.mssql.id }}" "$SQLCMD_PATH" -C -S localhost -U sa -P "$MSSQL_SA_PASSWORD" \
+              -d "$UM_CI_DATABASE" -b -h -1 -W -s "|" -Q "SET NOCOUNT ON; $1"
+          }
+
+          # B13: sign-in lockout columns on um.Users (name|type|length|nullable).
+          expected_columns=$'FailedSignInCount|int|-1|NO\nFailedSignInWindowStartUtc|datetime2|-1|YES\nLastFailedSignInAtUtc|datetime2|-1|YES\nLockoutCount|int|-1|NO\nLockoutEndUtc|datetime2|-1|YES'
+          actual_columns=$(query "SELECT COLUMN_NAME, DATA_TYPE, ISNULL(CHARACTER_MAXIMUM_LENGTH, -1), IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'um' AND TABLE_NAME = 'Users' AND COLUMN_NAME IN ('FailedSignInCount', 'FailedSignInWindowStartUtc', 'LastFailedSignInAtUtc', 'LockoutCount', 'LockoutEndUtc') ORDER BY COLUMN_NAME;" | tr -d '\r')
+          if [ "$actual_columns" = "$expected_columns" ]; then
+            echo "::notice title=um.Users lockout columns::${actual_columns//$'\n'/'%0A'}"
+          else
+            echo "::error title=um.Users lockout columns do not match::Expected%0A${expected_columns//$'\n'/'%0A'}%0AActual%0A${actual_columns//$'\n'/'%0A'}"
+            failed=1
+          fi
+
+          # Migration history: one row per [Migration] attribute (catches a missing Designer file), newest last.
+          # The history table follows the context's default schema ("um"); dbo is checked as a fallback.
+          history_table=$(query "SELECT CASE WHEN OBJECT_ID(N'[um].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[um].[__EFMigrationsHistory]' WHEN OBJECT_ID(N'[dbo].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[dbo].[__EFMigrationsHistory]' ELSE 'missing' END;" | tr -d '\r ')
+          migrations_dir="$GITHUB_WORKSPACE/Pukar.Usermanagement/Pukar.Usermanagement.Domain/Migrations"
+          expected_count=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | wc -l)
+          expected_last=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | sed -E 's/.*"([^"]*)".*/\1/' | sort | tail -n 1)
+          if [ "$history_table" = "missing" ]; then
+            echo "::error title=User Management migration history::No __EFMigrationsHistory table in schema um or dbo"
+            failed=1
+          else
+            actual_count=$(query "SELECT COUNT(*) FROM $history_table;" | tr -d '\r ')
+            actual_last=$(query "SELECT TOP 1 MigrationId FROM $history_table ORDER BY MigrationId DESC;" | tr -d '\r ')
+            if [ "$actual_count" = "$expected_count" ] && [ "$actual_last" = "$expected_last" ]; then
+              echo "::notice title=User Management migration history::$actual_count of $expected_count migrations applied in $history_table; last is $actual_last"
+            else
+              echo "::error title=User Management migration history does not match::Expected $expected_count rows ending $expected_last; found $actual_count rows ending $actual_last in $history_table"
+              failed=1
+            fi
           fi
 
           exit $failed

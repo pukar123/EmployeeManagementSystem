@@ -6,7 +6,9 @@ namespace EMS.API.IntegrationTests.Auth;
 
 /// <summary>
 /// B05: sign-in is limited per client IP. This host allows 3 sign-ins per IP per 5 minutes and a high
-/// per-email limit, so only the per-IP limit is in play. Each test uses its own IP.
+/// per-email limit, so only the per-IP limit is in play. Each test uses its own IP. The account lockout (B13) is
+/// turned off here: it is not what these tests are about, and the high per-email limit would break its
+/// single-address rule (start-up would refuse the settings).
 /// </summary>
 [TestFixture]
 public sealed class SignInPerIpLimitTests : AuthEndpointTestFixture
@@ -19,6 +21,7 @@ public sealed class SignInPerIpLimitTests : AuthEndpointTestFixture
         ["AuthRateLimiting:SignInPerIp:WindowSeconds"] = "300",
         ["AuthRateLimiting:SignInPerEmail:PermitLimit"] = "100",
         ["AuthRateLimiting:SignInPerEmail:WindowSeconds"] = "300",
+        ["SignInLockout:Enabled"] = "false",
     };
 
     [Test]

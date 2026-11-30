@@ -5,7 +5,9 @@ import {
   getRetryAfterSeconds,
   messageForAvailabilityKind,
   messageForRateLimit,
+  passwordResetHint,
   rateLimitActionForUrl,
+  shouldOfferPasswordReset,
 } from "@/shared/api/api-errors";
 import { getErrorMessage } from "@/shared/api/http-client";
 
@@ -144,5 +146,48 @@ describe("rate limiting (B05)", () => {
     expect(messageForAvailabilityKind("rate_limited")).toBe(
       "Too many attempts. Please wait a moment and try again.",
     );
+  });
+});
+
+describe("sign-in lockout hint (B13)", () => {
+  function signInError(status: number, url = "/api/auth/login", retryAfterSeconds = 60) {
+    const config = { baseURL: "http://um.test", url };
+    return new axios.AxiosError(`Request failed with status code ${status}`, "ERR_BAD_REQUEST", config as never, null, {
+      status,
+      data:
+        status === 429
+          ? { code: "rate_limited", message: "Too many attempts. Please wait a moment and try again.", retryAfterSeconds }
+          : { message: "Invalid email or password." },
+      headers: status === 429 ? { "retry-after": String(retryAfterSeconds) } : {},
+      statusText: "Error",
+      config: config as never,
+    });
+  }
+
+  it("offers the password reset only for a 429 on sign-in", () => {
+    expect(shouldOfferPasswordReset(signInError(429))).toBe(true);
+    expect(shouldOfferPasswordReset(signInError(400))).toBe(false);
+    expect(shouldOfferPasswordReset(signInError(429, "/api/auth/forgot-password"))).toBe(false);
+    expect(shouldOfferPasswordReset(signInError(429, "/api/invitations/accept"))).toBe(false);
+    expect(shouldOfferPasswordReset(new Error("not an API error"))).toBe(false);
+    expect(shouldOfferPasswordReset(null)).toBe(false);
+  });
+
+  it("shows the wait as today, plus a reset link, and never says locked or account", () => {
+    const locked = signInError(429);
+    const banner = getErrorMessage(locked);
+    const hint = `${passwordResetHint.lead} ${passwordResetHint.linkText} ${passwordResetHint.trail}`;
+
+    expect(banner).toBe("Too many sign-in attempts. Please wait about 60 seconds and try again.");
+    expect(hint).toBe("Forgotten your password? Reset it to sign in straight away.");
+    expect(passwordResetHint.href).toBe("/forgot-password");
+    expect(`${banner} ${hint}`).not.toMatch(/locked|account/i);
+    expect(getErrorMessage(signInError(429, "/api/auth/login", 900))).toBe(
+      "Too many sign-in attempts. Please wait about 15 minutes and try again.",
+    );
+  });
+
+  it("keeps the API's message for wrong credentials", () => {
+    expect(getErrorMessage(signInError(400))).toBe("Invalid email or password.");
   });
 });

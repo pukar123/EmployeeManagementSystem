@@ -5,8 +5,9 @@ using Pukar.Usermanagement.Contracts.Auth;
 namespace EMS.API.IntegrationTests.Auth;
 
 /// <summary>
-/// B05: sign-in and forgot-password are also limited per normalised email, across all IPs.
-/// This host allows 2 per email (per-IP limits are high), and turns the reset cooldown off so the
+/// B05, updated for B13: failed sign-ins and forgot-password requests are also limited per normalised email
+/// <b>and client address</b> (no longer across all addresses, so one address cannot keep a known user out).
+/// This host allows 2 per (email, address) (per-IP limits are high), and turns the reset cooldown off so the
 /// number of reset tokens equals the number of reset emails the API sent.
 /// </summary>
 [TestFixture]
@@ -26,17 +27,20 @@ public sealed class PerEmailLimitTests : AuthEndpointTestFixture
     };
 
     [Test]
-    public async Task B05_07_SignInPerEmail_CountsAcrossIps_AndOnlyForThatEmail()
+    public async Task B05_07_SignInPerEmail_CountsPerEmailAndAddress_AndOnlyForThatEmail()
     {
+        // B13: the limit is per (email, address). A second address is not limited by the first one's failures.
         var target = new LoginRequestModel { Email = "b05-07-a@ems-tests.invalid", Password = "Wrong-password-1" };
 
         AssertStatus(await PostAsync("sign-in #1 for a from IP 1", SignInPath, target, "10.7.0.1"), HttpStatusCode.BadRequest);
         AssertStatus(await PostAsync("sign-in #2 for a from IP 1", SignInPath, target, "10.7.0.1"), HttpStatusCode.BadRequest);
-        var fromSecondIp = await PostAsync("sign-in #3 for a from IP 2", SignInPath, target, "10.7.0.2");
-        var otherEmail = await PostAsync("sign-in for b from IP 2", SignInPath,
-            new LoginRequestModel { Email = "b05-07-b@ems-tests.invalid", Password = "Wrong-password-1" }, "10.7.0.2");
+        var thirdFromFirstIp = await PostAsync("sign-in #3 for a from IP 1", SignInPath, target, "10.7.0.1");
+        var fromSecondIp = await PostAsync("sign-in for a from IP 2", SignInPath, target, "10.7.0.2");
+        var otherEmail = await PostAsync("sign-in for b from IP 1", SignInPath,
+            new LoginRequestModel { Email = "b05-07-b@ems-tests.invalid", Password = "Wrong-password-1" }, "10.7.0.1");
 
-        AssertRateLimited(fromSecondIp);
+        AssertRateLimited(thirdFromFirstIp);
+        AssertStatus(fromSecondIp, HttpStatusCode.BadRequest);
         AssertStatus(otherEmail, HttpStatusCode.BadRequest);
     }
 
@@ -58,15 +62,20 @@ public sealed class PerEmailLimitTests : AuthEndpointTestFixture
     [Test]
     public async Task B05_09_ForgotPasswordPerEmail_ThirdRequestIs429_AndSendsNoFurtherEmail()
     {
+        // B13: per (email, address), so all three requests come from one address; the email is sent by the
+        // background worker, so token counts are read after the queue has emptied.
         const string email = "b05-09@ems-tests.invalid";
+        const string ip = "10.9.0.1";
         await SeedUserAsync(email, Password);
         var userId = (await FindUserAsync(email))!.Id;
         var body = new ForgotPasswordRequestModel { Email = email };
 
-        AssertStatus(await PostAsync("forgot-password #1", ForgotPasswordPath, body, "10.9.0.1"), HttpStatusCode.NoContent);
-        AssertStatus(await PostAsync("forgot-password #2", ForgotPasswordPath, body, "10.9.0.2"), HttpStatusCode.NoContent);
+        AssertStatus(await PostAsync("forgot-password #1", ForgotPasswordPath, body, ip), HttpStatusCode.NoContent);
+        AssertStatus(await PostAsync("forgot-password #2", ForgotPasswordPath, body, ip), HttpStatusCode.NoContent);
+        await Factory.WaitForPasswordResetQueueAsync();
         var tokensBefore = await CountResetTokensAsync(userId);
-        var third = await PostAsync("forgot-password #3", ForgotPasswordPath, body, "10.9.0.3");
+        var third = await PostAsync("forgot-password #3", ForgotPasswordPath, body, ip);
+        await Factory.WaitForPasswordResetQueueAsync();
 
         AssertRateLimited(third);
         Assert.That(tokensBefore, Is.EqualTo(2), "Each allowed request (cooldown off) creates one reset token and email.");

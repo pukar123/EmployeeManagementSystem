@@ -22,4 +22,15 @@ public sealed class RateLimitingDisabledTests : AuthEndpointTestFixture
         for (var attempt = 1; attempt <= 3; attempt++)
             AssertNotRateLimited(await PostAsync($"sign-in #{attempt}", SignInPath, body, "10.14.0.1"));
     }
+
+    [Test]
+    public async Task B13_15b_WhenDisabled_FailedSignInsFromOneAddressAreNeverLimitedPerEmail()
+    {
+        // Tier 1 (failed sign-ins per email and address, limit 1 here) is off with the master switch. The account
+        // lockout (threshold 15 by default) is still on but not reached by 5 failures.
+        var body = new LoginRequestModel { Email = "b13-15b@ems-tests.invalid", Password = "Wrong-password-1" };
+
+        for (var attempt = 1; attempt <= 5; attempt++)
+            AssertNotRateLimited(await PostAsync($"sign-in #{attempt}", SignInPath, body, "10.14.0.2"));
+    }
 }

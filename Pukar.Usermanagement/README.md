@@ -58,9 +58,10 @@ Full cutover sequence: [docs/ems-um-db-split-cutover.md](../docs/ems-um-db-split
 | `Jwt` | Issuer (`Pukar.Usermanagement`), audience (`ems`), RSA key (`SigningKeyPem` or `SigningKeyPemFile`) |
 | `SeedAdmin` | Optional default admin user on startup |
 | `Smtp` | Invitation and password-reset email delivery; use Gmail SMTP with an app password for local development |
-| `PasswordReset` | Password-reset token lifetime and request cooldown |
+| `PasswordReset` | Password-reset token lifetime, request cooldown and background queue size (`QueueCapacity`, default 100) |
 | `Registration` | Public self-registration switch (off by default), see below |
 | `AuthRateLimiting` | Limits for the anonymous sign-in and password-recovery endpoints, see below |
+| `SignInLockout` | Account lockout after repeated failed sign-ins (B13), see below |
 | `ServiceClients:Ems` | EMS client-credentials (`client_id` + secret) |
 | `Cors:AllowedOrigins` | Browser clients |
 
@@ -84,11 +85,11 @@ Both hosts (EMS.API in-process and `Pukar.Usermanagement.Host`) call `AddPukarUs
 |---------|---------|------------|
 | `AuthRateLimiting:Enabled` | `true` | Master switch. `false` turns every limit below off (local troubleshooting only). |
 | `AuthRateLimiting:SignInPerIp:PermitLimit` / `:WindowSeconds` | `20` / `60` | `POST /api/auth/login`, per client IP |
-| `AuthRateLimiting:SignInPerEmail:PermitLimit` / `:WindowSeconds` | `5` / `300` | `POST /api/auth/login`, per normalised email across all IPs (every attempt counts) |
+| `AuthRateLimiting:SignInPerEmail:PermitLimit` / `:WindowSeconds` | `5` / `900` | `POST /api/auth/login`: **failed** sign-ins per (normalised email, client IP). Successful sign-ins never count. Checked by the sign-in service (B13). |
 | `AuthRateLimiting:RegisterPerIp:PermitLimit` / `:WindowSeconds` | `5` / `3600` | `POST /api/auth/register`, per client IP |
 | `AuthRateLimiting:RefreshPerIp:PermitLimit` / `:WindowSeconds` | `60` / `60` | `POST /api/auth/refresh`, per client IP |
 | `AuthRateLimiting:ForgotPasswordPerIp:PermitLimit` / `:WindowSeconds` | `10` / `900` | `POST /api/auth/forgot-password`, per client IP |
-| `AuthRateLimiting:ForgotPasswordPerEmail:PermitLimit` / `:WindowSeconds` | `3` / `3600` | `POST /api/auth/forgot-password`, per normalised email across all IPs (on top of the `PasswordReset:RequestCooldownSeconds` cooldown) |
+| `AuthRateLimiting:ForgotPasswordPerEmail:PermitLimit` / `:WindowSeconds` | `3` / `3600` | `POST /api/auth/forgot-password`, every request per (normalised email, client IP) (on top of the per-user `PasswordReset:RequestCooldownSeconds` cooldown) |
 | `AuthRateLimiting:ResetPasswordPerIp:PermitLimit` / `:WindowSeconds` | `10` / `900` | `POST /api/auth/reset-password` and `POST /api/invitations/accept`, per client IP (separate counters, same settings) |
 
 Every limit and window must be at least 1; anything else stops the host at startup with a message naming the setting.
@@ -99,7 +100,28 @@ Every limit and window must be at least 1; anything else stops the host at start
 
 When a limit is reached the API answers **429** with a whole-second `Retry-After` header and `{ "code": "rate_limited", "message": "Too many attempts. Please wait a moment and try again.", "retryAfterSeconds": <same number> }`. The password is not checked and the database is not touched. The answer is the same whether or not the account exists. CORS policies expose `Retry-After` so the web app can read it; the body carries the same number in case a proxy drops the header. Rejections are logged as warnings with the policy name and path only, never the email or password.
 
-**Client IP.** The per-IP key is the connection's remote address (`"unknown"` when the host gives none). `X-Forwarded-For` and similar headers are **not** trusted: without a known reverse proxy they are chosen by the caller and would let anyone bypass the limit. Behind a shared IP (office NAT, Docker Desktop port forwarding, the Next.js dev rewrite proxy) many users count as one client, so the per-IP defaults are generous and the per-email limits do the account-specific work. Adding a reverse proxy needs `UseForwardedHeaders` with explicit `KnownProxies` first (a later task). Account lockout after failed attempts is a separate later task (B13).
+**Client IP.** The per-IP key is the connection's remote address (`"unknown"` when the host gives none). `X-Forwarded-For` and similar headers are **not** trusted: without a known reverse proxy they are chosen by the caller and would let anyone bypass the limit. Behind a shared IP (office NAT, Docker Desktop port forwarding, the Next.js dev rewrite proxy) many users count as one client, so the per-IP defaults are generous and the per-email limits do the account-specific work. Adding a reverse proxy needs `UseForwardedHeaders` with explicit `KnownProxies` first (a later task). Per-email limits are keyed by email **and** client IP (B13), so one IP can never use them to keep another person out.
+
+### Account lockout after failed sign-ins (B13)
+
+Two tiers, both short and capped, with an easy way back in:
+
+1. **Per (email, client IP), in memory:** `AuthRateLimiting:SignInPerEmail` failed sign-ins (default 5 per 15 minutes). A running attempt holds a slot, so parallel requests cannot get past the limit. Other IPs, including the owner's, are not affected.
+2. **Per account, on the user row:** `SignInLockout:AccountThreshold` failures (default 15) in one counting window (default 15 minutes, from its first failure) lock new password sign-ins for 1, 2, 4, 8, then 15 minutes (cap) — the n-th lockout since the last successful sign-in or password reset. Never permanent; admins are not exempt.
+
+Every refusal from either tier is the same **429** `rate_limited` answer with `Retry-After` as the other limits. Wrong credentials stay **400** "Invalid email or password.", also on the failure that starts a lockout. An email with no active account (unknown or inactive) follows the same rules in an in-memory "shadow" state and is checked against a dummy BCrypt hash, so status, body, `Retry-After` and the number of password checks are the same whether or not the account exists. A completed password reset, an admin set-password (including invitation acceptance) and the seed-admin password reset clear both tiers at once. Existing sessions and token refresh are not affected by a lockout. Forgot-password only queues the request (204) and a background worker does the lookup, token and email, so its timing does not show whether an email exists.
+
+| Setting | Default | Rule |
+|---------|---------|------|
+| `SignInLockout:Enabled` | `true` | Account (and shadow) lockout on or off |
+| `SignInLockout:AccountThreshold` | `15` | At least 2 |
+| `SignInLockout:CountingWindowSeconds` | `900` | At least 1 |
+| `SignInLockout:BaseLockoutSeconds` | `60` | At least 1 |
+| `SignInLockout:GrowthFactor` | `2` | 1 to 10 (1 = no growth) |
+| `SignInLockout:MaxLockoutSeconds` | `900` | At least the base and at most 86 400 |
+| `SignInLockout:ShadowMaxEntries` | `10000` | At least 100; oldest shadow states are dropped first |
+
+**Single-IP rule.** When both tiers are on, start-up checks that one IP can never lock an account on its own: `AccountThreshold` must be greater than `SignInPerEmail:PermitLimit × (ceil(CountingWindowSeconds ÷ SignInPerEmail:WindowSeconds) + 1)` (defaults: 15 > 5 × 2 = 10). Otherwise the host stops with a message naming both settings. Lockout starts are logged as warnings with the user id (or "no active account"), lockout number and length only. Counters and shadow states are per process (one instance assumed); restarting clears them but not the account rows.
 
 ## Endpoints
 

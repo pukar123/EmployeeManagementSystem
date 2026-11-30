@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Pukar.Shared;
@@ -10,19 +11,24 @@ using Pukar.Usermanagement.Application.Services.Auth;
 using Pukar.Usermanagement.Application.Services.Email;
 using Pukar.Usermanagement.Application.Services.Jwt;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Contracts.Auth;
 using Pukar.Usermanagement.Domain.Database;
 using Pukar.Usermanagement.Domain.DbModels;
+using Pukar.Usermanagement.Domain.Repositories.Interface;
 using Pukar.Usermanagement.Infrastructure.Repositories;
 using Pukar.Usermanagement.Infrastructure.Services;
+using Pukar.Usermanagement.UnitTests.TestSupport;
 
 namespace Pukar.Usermanagement.UnitTests.Application;
 
 [TestFixture]
 public sealed class AuthPasswordResetTests
 {
+    // B13: the token and email are made by the background worker, so this test (B13 U12) now calls the worker
+    // method ProcessPasswordResetRequestAsync with the normalised email instead of RequestPasswordResetAsync.
     [Test]
-    public async Task RequestPasswordResetAsync_CreatesHashedTokenAndSendsLink()
+    public async Task ProcessPasswordResetRequestAsync_CreatesHashedTokenAndSendsLink()
     {
         var service = CreateService(out var db, out var email);
         db.Users.Add(new User
@@ -35,7 +41,7 @@ public sealed class AuthPasswordResetTests
         });
         await db.SaveChangesAsync();
 
-        await service.RequestPasswordResetAsync(new ForgotPasswordRequestModel { Email = "person@example.com" });
+        await service.ProcessPasswordResetRequestAsync("PERSON@EXAMPLE.COM");
 
         var token = db.PasswordResetTokens.Single();
         var message = email.Messages.Single();
@@ -125,16 +131,111 @@ public sealed class AuthPasswordResetTests
         Assert.That(db.PasswordResetTokens.Single().UsedAtUtc, Is.Null);
     }
 
+    [Test]
+    public async Task B13_U12_RequestPasswordResetAsync_OnlyQueuesTheNormalisedEmail_WithNoLookupAndNoEmail()
+    {
+        var users = new Mock<IUserRepository>(MockBehavior.Strict);
+        var service = CreateService(out var db, out var email, out var queue, users.Object);
+
+        await service.RequestPasswordResetAsync(new ForgotPasswordRequestModel { Email = "  Person@Example.com " });
+
+        Assert.That(queue.PendingCount, Is.EqualTo(1));
+        Assert.That(await queue.DequeueAsync(CancellationToken.None), Is.EqualTo("PERSON@EXAMPLE.COM"));
+        users.VerifyNoOtherCalls();
+        Assert.That(email.Messages, Is.Empty);
+        Assert.That(db.PasswordResetTokens.Count(), Is.EqualTo(0));
+    }
+
+    [TestCase(null)]
+    [TestCase("")]
+    [TestCase("   ")]
+    public async Task B13_U12_RequestPasswordResetAsync_BlankEmail_QueuesNothing(string? blank)
+    {
+        var service = CreateService(out _, out _, out var queue, new Mock<IUserRepository>(MockBehavior.Strict).Object);
+
+        await service.RequestPasswordResetAsync(new ForgotPasswordRequestModel { Email = blank! });
+
+        Assert.That(queue.PendingCount, Is.EqualTo(0));
+    }
+
+    [Test]
+    public async Task B13_U12_ProcessPasswordResetRequestAsync_UnknownOrInactiveEmail_DoesNothing()
+    {
+        var service = CreateService(out var db, out var email);
+        db.Users.Add(new User
+        {
+            Email = "inactive@example.com",
+            NormalizedEmail = "INACTIVE@EXAMPLE.COM",
+            PasswordHash = "existing-hash",
+            IsActive = false,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        await service.ProcessPasswordResetRequestAsync("NOBODY@EXAMPLE.COM");
+        await service.ProcessPasswordResetRequestAsync("INACTIVE@EXAMPLE.COM");
+
+        Assert.That(db.PasswordResetTokens.Count(), Is.EqualTo(0));
+        Assert.That(email.Messages, Is.Empty);
+    }
+
+    [Test]
+    public async Task B13_U13_ProcessPasswordResetRequestAsync_SmtpFailure_IsLoggedNotThrown()
+    {
+        var service = CreateService(out var db, out var email);
+        email.FailFor = "person@example.com";
+        db.Users.Add(new User
+        {
+            Email = "person@example.com",
+            NormalizedEmail = "PERSON@EXAMPLE.COM",
+            PasswordHash = "existing-hash",
+            IsActive = true,
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        Assert.DoesNotThrowAsync(() => service.ProcessPasswordResetRequestAsync("PERSON@EXAMPLE.COM"));
+        Assert.That(db.PasswordResetTokens.Count(), Is.EqualTo(1), "the token is saved before sending");
+    }
+
+    [Test]
+    public void B13_U13_FullQueue_DropsTheRequest_AndStillReturns()
+    {
+        var queue = new PasswordResetRequestQueue(Options.Create(new PasswordResetOptions { QueueCapacity = 1 }));
+
+        Assert.That(queue.TryEnqueue("A@EXAMPLE.COM"), Is.True);
+        Assert.That(queue.TryEnqueue("B@EXAMPLE.COM"), Is.False);
+        Assert.That(queue.PendingCount, Is.EqualTo(1));
+    }
+
     private static AuthService CreateService(out UserManagementDbContext db, out CapturingEmailSender email)
+        => CreateService(out db, out email, out _);
+
+    private static AuthService CreateService(
+        out UserManagementDbContext db,
+        out CapturingEmailSender email,
+        out PasswordResetRequestQueue queue,
+        IUserRepository? users = null)
     {
         var options = new DbContextOptionsBuilder<UserManagementDbContext>()
             .UseInMemoryDatabase($"auth-reset-tests-{Guid.NewGuid()}")
             .Options;
         db = new UserManagementDbContext(options);
         email = new CapturingEmailSender();
+        var passwordReset = new PasswordResetOptions { TokenExpirationMinutes = 30, RequestCooldownSeconds = 0 };
+        queue = new PasswordResetRequestQueue(Options.Create(passwordReset));
+        var lockoutOptions = new SignInLockoutOptions();
+        var lockout = new SignInLockoutService(
+            new UserRepository(db),
+            new InMemorySignInAttemptStore(Options.Create(lockoutOptions)),
+            new SignInAccountLocks(),
+            TimeProvider.System,
+            Options.Create(lockoutOptions),
+            Options.Create(new AuthRateLimitingOptions()),
+            NullLogger<SignInLockoutService>.Instance);
 
         return new AuthService(
-            new UserRepository(db),
+            users ?? new UserRepository(db),
             new RefreshTokenRepository(db),
             new UserRoleRepository(db),
             new PasswordResetTokenRepository(db),
@@ -144,18 +245,10 @@ public sealed class AuthPasswordResetTests
             Mock.Of<IJwtTokenService>(),
             Options.Create(new JwtTokenOptions()),
             Options.Create(new SmtpOptions { WebAppBaseUrl = "http://localhost:3000" }),
-            Options.Create(new PasswordResetOptions { TokenExpirationMinutes = 30, RequestCooldownSeconds = 0 }),
-            Options.Create(new RegistrationOptions()));
-    }
-
-    private sealed class CapturingEmailSender : IEmailSender
-    {
-        public List<EmailMessage> Messages { get; } = [];
-
-        public Task SendAsync(EmailMessage message, CancellationToken cancellationToken = default)
-        {
-            Messages.Add(message);
-            return Task.CompletedTask;
-        }
+            Options.Create(passwordReset),
+            Options.Create(new RegistrationOptions()),
+            lockout,
+            queue,
+            NullLogger<AuthService>.Instance);
     }
 }

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Pukar.Usermanagement.Contracts.Auth;
 using Pukar.Usermanagement.Application.Helpers;
@@ -7,6 +8,7 @@ using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Application.Services.Email;
 using Pukar.Usermanagement.Application.Services.Jwt;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Domain.DbModels;
 using Pukar.Shared;
 using Pukar.Usermanagement.Domain.Repositories.Interface;
@@ -27,6 +29,9 @@ public sealed class AuthService : IAuthService
     private readonly SmtpOptions _smtpOptions;
     private readonly PasswordResetOptions _passwordResetOptions;
     private readonly RegistrationOptions _registrationOptions;
+    private readonly ISignInLockoutService _signInLockout;
+    private readonly IPasswordResetRequestQueue _passwordResetQueue;
+    private readonly ILogger<AuthService> _logger;
 
     public AuthService(
         IUserRepository users,
@@ -40,7 +45,10 @@ public sealed class AuthService : IAuthService
         IOptions<JwtTokenOptions> jwtOptions,
         IOptions<SmtpOptions> smtpOptions,
         IOptions<PasswordResetOptions> passwordResetOptions,
-        IOptions<RegistrationOptions> registrationOptions)
+        IOptions<RegistrationOptions> registrationOptions,
+        ISignInLockoutService signInLockout,
+        IPasswordResetRequestQueue passwordResetQueue,
+        ILogger<AuthService> logger)
     {
         _users = users;
         _refreshTokens = refreshTokens;
@@ -54,6 +62,9 @@ public sealed class AuthService : IAuthService
         _smtpOptions = smtpOptions.Value;
         _passwordResetOptions = passwordResetOptions.Value;
         _registrationOptions = registrationOptions.Value;
+        _signInLockout = signInLockout;
+        _passwordResetQueue = passwordResetQueue;
+        _logger = logger;
     }
 
     public async Task<AuthResponseModel> RegisterAsync(
@@ -94,25 +105,36 @@ public sealed class AuthService : IAuthService
     public async Task<AuthResponseModel> LoginAsync(
         LoginRequestModel request,
         string? clientInfo,
+        string? clientAddress,
         CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             throw new BusinessRuleException("Email and password are required.");
 
+        // Tier 1 (failed sign-ins per email and address) before any lookup or password check.
+        using var attempt = _signInLockout.BeginAttempt(request.Email, clientAddress);
+
         var normalized = EmailNormalizer.Normalize(request.Email);
         var user = await _users.GetByNormalizedEmailAsync(normalized, cancellationToken);
-        if (user is null || !user.IsActive)
+        var activeUser = user is { IsActive: true } ? user : null;
+
+        // Tier 2 (account or shadow lockout): no password check while locked.
+        _signInLockout.ThrowIfLocked(attempt, activeUser);
+
+        // Exactly one password check whether or not there is an active account, so the work done is the same.
+        var passwordMatches = _passwordHasher.VerifyPassword(
+            request.Password,
+            activeUser?.PasswordHash ?? _passwordHasher.DummyHash);
+
+        if (activeUser is null || !passwordMatches)
+        {
+            await _signInLockout.RecordFailureAsync(attempt, activeUser, cancellationToken);
             throw new BusinessRuleException("Invalid email or password.");
+        }
 
-        if (!_passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
-            throw new BusinessRuleException("Invalid email or password.");
+        var utcNow = await _signInLockout.RecordSuccessAsync(attempt, activeUser, cancellationToken);
 
-        var utcNow = DateTime.UtcNow;
-        user.LastLoginAtUtc = utcNow;
-        _users.Update(user);
-        await _users.SaveChangesAsync(cancellationToken);
-
-        return await IssueTokensAsync(user, clientInfo, utcNow, cancellationToken);
+        return await IssueTokensAsync(activeUser, clientInfo, utcNow, cancellationToken);
     }
 
     public async Task<AuthResponseModel> RefreshAsync(
@@ -177,15 +199,29 @@ public sealed class AuthService : IAuthService
         await _users.SaveChangesAsync(cancellationToken);
     }
 
-    public async Task RequestPasswordResetAsync(
+    public Task RequestPasswordResetAsync(
         ForgotPasswordRequestModel request,
         CancellationToken cancellationToken = default)
     {
+        // No lookup and no email here (B13): the request only queues the normalised email, so it takes the same
+        // time and gives the same answer whether or not the email has an account. The worker does the rest.
         if (string.IsNullOrWhiteSpace(request.Email))
+            return Task.CompletedTask;
+
+        if (!_passwordResetQueue.TryEnqueue(EmailNormalizer.Normalize(request.Email)))
+            _logger.LogWarning("Password reset queue is full; a forgot-password request was dropped.");
+
+        return Task.CompletedTask;
+    }
+
+    public async Task ProcessPasswordResetRequestAsync(
+        string normalizedEmail,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(normalizedEmail))
             return;
 
-        var normalized = EmailNormalizer.Normalize(request.Email);
-        var user = await _users.GetByNormalizedEmailAsync(normalized, cancellationToken);
+        var user = await _users.GetByNormalizedEmailAsync(normalizedEmail, cancellationToken);
         if (user is null || !user.IsActive)
             return;
 
@@ -216,20 +252,31 @@ public sealed class AuthService : IAuthService
             ? "Hello"
             : $"Hello {System.Net.WebUtility.HtmlEncode(user.UserName)}";
 
-        await _emailSender.SendAsync(
-            new EmailMessage
-            {
-                ToEmail = user.Email,
-                Subject = "Reset your EMS password",
-                Body = $"""
-                    <p>{greeting},</p>
-                    <p>We received a request to reset your EMS password.</p>
-                    <p><a href="{link}">Reset your password</a></p>
-                    <p>This link expires in {expirationMinutes} minutes and can only be used once.</p>
-                    <p>If you did not request this, you can safely ignore this email.</p>
-                    """,
-            },
-            cancellationToken);
+        try
+        {
+            await _emailSender.SendAsync(
+                new EmailMessage
+                {
+                    ToEmail = user.Email,
+                    Subject = "Reset your EMS password",
+                    Body = $"""
+                        <p>{greeting},</p>
+                        <p>We received a request to reset your EMS password.</p>
+                        <p><a href="{link}">Reset your password</a></p>
+                        <p>This link expires in {expirationMinutes} minutes and can only be used once.</p>
+                        <p>If you did not request this, you can safely ignore this email.</p>
+                        """,
+                },
+                cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            // User id and error type only: the exception text can contain the email address.
+            _logger.LogError(
+                "Password reset email for user {UserId} could not be sent ({ErrorType}).",
+                user.Id,
+                ex.GetType().Name);
+        }
     }
 
     public async Task ResetPasswordAsync(
@@ -248,6 +295,7 @@ public sealed class AuthService : IAuthService
 
         token.User.PasswordHash = _passwordHasher.HashPassword(request.NewPassword);
         token.User.MustChangePassword = false;
+        _signInLockout.ClearAfterPasswordSet(token.User);
         token.UsedAtUtc = utcNow;
         _users.Update(token.User);
         _passwordResetTokens.Update(token);

@@ -9,11 +9,12 @@ using Pukar.Usermanagement.Contracts.Auth;
 namespace Pukar.Usermanagement.API.Filters;
 
 /// <summary>
-/// Per-email rate limit for sign-in and forgot-password. Runs after model binding (the rate limiter
-/// middleware cannot read the body), turns the bound <c>Email</c> into a hashed counter key and takes a
-/// permit from <see cref="AuthEmailRateLimiter"/>. A blank or over-long email gets no counter (the
-/// per-IP limit still applies and the service returns its normal answer). A rejection writes the
-/// shared 429 response.
+/// Per-(email, client address) rate limit for forgot-password. Runs after model binding (the rate limiter
+/// middleware cannot read the body), turns the bound <c>Email</c> and the connection's remote address into a
+/// hashed counter key and takes a permit from <see cref="AuthEmailRateLimiter"/>. Keyed by address too (B13), so
+/// requests from one address can never block the same email from another. A blank or over-long email gets no
+/// counter (the per-IP limit still applies and the service returns its normal answer). A rejection writes the
+/// shared 429 response. Sign-in no longer uses this filter: its failures are counted by the sign-in service.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method)]
 public sealed class EmailRateLimitAttribute : Attribute, IAsyncActionFilter
@@ -29,7 +30,9 @@ public sealed class EmailRateLimitAttribute : Attribute, IAsyncActionFilter
     {
         var services = context.HttpContext.RequestServices;
         var settings = services.GetRequiredService<IOptions<AuthRateLimitingOptions>>().Value;
-        var partitionKey = AuthEmailRateLimiter.PartitionKeyFor(FindEmail(context.ActionArguments.Values));
+        var partitionKey = AuthEmailRateLimiter.PartitionKeyFor(
+            FindEmail(context.ActionArguments.Values),
+            ClientIpPartitionKey.From(context.HttpContext));
 
         if (!settings.Enabled || partitionKey is null)
         {
@@ -58,13 +61,8 @@ public sealed class EmailRateLimitAttribute : Attribute, IAsyncActionFilter
     {
         foreach (var argument in arguments)
         {
-            switch (argument)
-            {
-                case LoginRequestModel login:
-                    return login.Email;
-                case ForgotPasswordRequestModel forgot:
-                    return forgot.Email;
-            }
+            if (argument is ForgotPasswordRequestModel forgot)
+                return forgot.Email;
         }
 
         return null;

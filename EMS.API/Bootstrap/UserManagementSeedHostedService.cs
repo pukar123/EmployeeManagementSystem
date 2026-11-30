@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Pukar.Shared;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Application.Services.Password;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Contracts.Roles;
 using Pukar.Usermanagement.Contracts.ServiceAuth;
 using Pukar.Usermanagement.Domain.DbModels;
@@ -95,6 +96,8 @@ public sealed class UserManagementSeedHostedService : IHostedService
                 user.PasswordHash = passwordHasher.HashPassword(options.Password);
                 user.IsActive = true;
                 user.MustChangePassword = false;
+                // The new password also ends any sign-in lockout (B13).
+                user.ResetSignInLockout();
                 users.Update(user);
                 await users.SaveChangesAsync(cancellationToken);
                 _logger.LogWarning("Reset seeded admin user password for email {Email} (SeedAdmin:ResetExistingPassword=true).", email);

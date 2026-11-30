@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Options;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Application.Services.Auth;
 using Pukar.Usermanagement.Application.Services.Email;
@@ -9,6 +11,7 @@ using Pukar.Usermanagement.Application.Services.Invitations;
 using Pukar.Usermanagement.Application.Services.Jwt;
 using Pukar.Usermanagement.Application.Services.Roles;
 using Pukar.Usermanagement.Application.Services.ServiceAuth;
+using Pukar.Usermanagement.Application.Services.SignIn;
 using Pukar.Usermanagement.Application.Services.UserRoles;
 using Pukar.Usermanagement.Application.Services.Users;
 using Pukar.Usermanagement.Application.Services.Password;
@@ -33,8 +36,26 @@ public static class UserManagementServiceCollectionExtensions
         services.Configure<SmtpOptions>(configuration.GetSection(SmtpOptions.SectionName));
         services.Configure<ServiceClientsOptions>(configuration.GetSection(ServiceClientsOptions.SectionName));
         services.Configure<PasswordPolicyOptions>(configuration.GetSection(PasswordPolicyOptions.SectionName));
-        services.Configure<PasswordResetOptions>(configuration.GetSection(PasswordResetOptions.SectionName));
+        services.AddOptions<PasswordResetOptions>()
+            .Bind(configuration.GetSection(PasswordResetOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<PasswordResetOptions>, PasswordResetOptionsValidator>());
         services.Configure<RegistrationOptions>(configuration.GetSection(RegistrationOptions.SectionName));
+
+        // Sign-in protection (B13). The sign-in service reads the AuthRateLimiting section too (tier 1 is checked
+        // there), so it is bound here as well as in AddPukarUserManagementRateLimiting; binding twice is harmless.
+        services.AddOptions<AuthRateLimitingOptions>()
+            .Bind(configuration.GetSection(AuthRateLimitingOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<AuthRateLimitingOptions>, AuthRateLimitingOptionsValidator>());
+        services.AddOptions<SignInLockoutOptions>()
+            .Bind(configuration.GetSection(SignInLockoutOptions.SectionName))
+            .ValidateOnStart();
+        services.TryAddEnumerable(
+            ServiceDescriptor.Singleton<IValidateOptions<SignInLockoutOptions>, SignInLockoutOptionsValidator>());
+        services.TryAddSingleton(TimeProvider.System);
 
         if (registerDbContext)
         {
@@ -67,6 +88,11 @@ public static class UserManagementServiceCollectionExtensions
         services.AddSingleton<IPasswordHasher, BcryptPasswordHasher>();
         services.AddSingleton<IPasswordPolicyValidator, PasswordPolicyValidator>();
         services.AddScoped<IEmailSender, SmtpEmailSender>();
+        services.TryAddSingleton<ISignInAttemptStore, InMemorySignInAttemptStore>();
+        services.TryAddSingleton<SignInAccountLocks>();
+        services.AddScoped<ISignInLockoutService, SignInLockoutService>();
+        services.TryAddSingleton<IPasswordResetRequestQueue, PasswordResetRequestQueue>();
+        services.AddHostedService<PasswordResetRequestWorker>();
 
         if (useRsaSigning)
         {

@@ -168,3 +168,21 @@ export function rateLimitActionForUrl(url: string | undefined): RateLimitAction 
   if (u.includes("/api/auth/forgot-password") || u.includes("/api/auth/reset-password")) return "reset";
   return undefined;
 }
+
+/** The self-service hint shown under a refused sign-in (B13). The same for every email: it never says "locked". */
+export const passwordResetHint = {
+  lead: "Forgotten your password?",
+  linkText: "Reset it",
+  trail: "to sign in straight away.",
+  href: "/forgot-password",
+} as const;
+
+/**
+ * True when a failed sign-in should offer the password reset hint: a 429 from `/api/auth/login` (too many failed
+ * sign-ins from this address, or the account is briefly locked). A password reset clears both straight away (B13).
+ */
+export function shouldOfferPasswordReset(error: unknown): boolean {
+  if (!axios.isAxiosError(error)) return false;
+  if (error.response?.status !== 429) return false;
+  return rateLimitActionForUrl(error.config?.url) === "sign-in";
+}

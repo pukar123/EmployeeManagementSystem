@@ -58,19 +58,30 @@ public sealed class AuthEmailRateLimiterTests
     {
         using var limiter = new AuthEmailRateLimiter(Options.Create(new AuthRateLimitingOptions
         {
-            SignInPerEmail = FixedWindowLimitOptions.Of(2, 300),
+            ForgotPasswordPerEmail = FixedWindowLimitOptions.Of(2, 300),
         }));
         var key = AuthEmailRateLimiter.PartitionKeyFor("a@x.com")!;
         var other = AuthEmailRateLimiter.PartitionKeyFor("b@x.com")!;
 
-        using var first = limiter.AttemptAcquire(AuthRateLimitPolicies.SignInEmail, key);
-        using var second = limiter.AttemptAcquire(AuthRateLimitPolicies.SignInEmail, AuthEmailRateLimiter.PartitionKeyFor(" A@X.COM ")!);
-        using var third = limiter.AttemptAcquire(AuthRateLimitPolicies.SignInEmail, key);
-        using var otherFirst = limiter.AttemptAcquire(AuthRateLimitPolicies.SignInEmail, other);
+        using var first = limiter.AttemptAcquire(AuthRateLimitPolicies.ForgotPasswordEmail, key);
+        using var second = limiter.AttemptAcquire(AuthRateLimitPolicies.ForgotPasswordEmail, AuthEmailRateLimiter.PartitionKeyFor(" A@X.COM ")!);
+        using var third = limiter.AttemptAcquire(AuthRateLimitPolicies.ForgotPasswordEmail, key);
+        using var otherFirst = limiter.AttemptAcquire(AuthRateLimitPolicies.ForgotPasswordEmail, other);
 
         Assert.That(first.IsAcquired, Is.True);
         Assert.That(second.IsAcquired, Is.True);
         Assert.That(third.IsAcquired, Is.False);
         Assert.That(otherFirst.IsAcquired, Is.True);
+    }
+
+    [Test]
+    public void B13_PartitionKeyWithAddress_SeparatesAddresses_AndKeepsTheEmailHash()
+    {
+        var fromA = AuthEmailRateLimiter.PartitionKeyFor(" A@X.com ", "10.0.0.1");
+        var fromB = AuthEmailRateLimiter.PartitionKeyFor("a@x.com", "10.0.0.2");
+
+        Assert.That(fromA, Is.EqualTo(AuthEmailRateLimiter.PartitionKeyFor("a@x.com") + "|10.0.0.1"));
+        Assert.That(fromA, Is.Not.EqualTo(fromB));
+        Assert.That(AuthEmailRateLimiter.PartitionKeyFor("   ", "10.0.0.1"), Is.Null);
     }
 }
