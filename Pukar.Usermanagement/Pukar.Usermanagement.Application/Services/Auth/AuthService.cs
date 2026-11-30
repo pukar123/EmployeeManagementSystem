@@ -132,9 +132,10 @@ public sealed class AuthService : IAuthService
             throw new BusinessRuleException("Invalid email or password.");
         }
 
-        var utcNow = await _signInLockout.RecordSuccessAsync(attempt, activeUser, cancellationToken);
+        await _signInLockout.RecordSuccessAsync(attempt, activeUser, cancellationToken);
 
-        return await IssueTokensAsync(activeUser, clientInfo, utcNow, cancellationToken);
+        // Tokens keep using the system clock, as token validation does.
+        return await IssueTokensAsync(activeUser, clientInfo, DateTime.UtcNow, cancellationToken);
     }
 
     public async Task<AuthResponseModel> RefreshAsync(

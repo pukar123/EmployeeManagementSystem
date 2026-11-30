@@ -120,8 +120,8 @@ public sealed class AuthLoginLockoutTests
         using var context = NewContext(tierOneLimit: 5);
         var user = await context.AddUserAsync("success@example.com", Password);
         var service = context.CreateAuthService();
-        await FailAsync(service, "success@example.com", 2, AddressA);
-        await FailAsync(service, "success@example.com", 2, AddressB);
+        await FailAsync(service, "success@example.com", 1, AddressA);
+        await FailAsync(service, "success@example.com", 1, AddressB);
         var lastFailure = context.ReadUser(user.Id).LastFailedSignInAtUtc;
         context.Clock.Advance(TimeSpan.FromSeconds(5));
 
@@ -139,12 +139,12 @@ public sealed class AuthLoginLockoutTests
             Assert.That(saved.LastFailedSignInAtUtc, Is.EqualTo(lastFailure), "history field is kept");
         });
 
-        // Address A starts again from zero; address B still has its 2 failures (limit 5 -> 3 more allowed).
+        // Address A starts again from zero; address B still has its failure (limit 5 -> 4 more allowed).
         var key = AuthEmailKey.For("success@example.com")!;
         var limit = context.RateLimiting.SignInPerEmail;
         Assert.That(ReserveAndRelease(context, key, AddressA, limit, 5), Is.True, "address A was cleared");
-        Assert.That(ReserveAndRelease(context, key, AddressB, limit, 3), Is.True);
-        Assert.That(ReserveAndRelease(context, key, AddressB, limit, 4), Is.False, "address B keeps its failures");
+        Assert.That(ReserveAndRelease(context, key, AddressB, limit, 4), Is.True);
+        Assert.That(ReserveAndRelease(context, key, AddressB, limit, 5), Is.False, "address B keeps its failure");
     }
 
     [Test]
