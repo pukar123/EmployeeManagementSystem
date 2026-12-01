@@ -245,11 +245,15 @@ run_refusal() {
   local log="$WORK/refusal.log"
   timeout 180 docker compose run --rm -T "$@" > "$log" 2>&1
   local status=$?
-  if [ $status -eq 0 ]; then
-    fail "$name" "The API started (exit code 0). Last lines: $(tail -n 20 "$log")"
-  fi
   if [ $status -eq 124 ]; then
     fail "$name" "The API did not stop within 180 seconds. Last lines: $(tail -n 20 "$log")"
+  fi
+  # B14 round 2: a settings refusal is a clean exit with code 1, not a crash.
+  if [ $status -ne 1 ]; then
+    fail "$name" "Expected exit code 1, got $status. Last lines: $(tail -n 20 "$log")"
+  fi
+  if grep -q "Unhandled exception" "$log"; then
+    fail "$name" "The refusal printed an 'Unhandled exception' dump. Last lines: $(tail -n 20 "$log")"
   fi
   grep -q "refused to start" "$log" || fail "$name" "No 'refused to start' line. Last lines: $(tail -n 20 "$log")"
   grep -q "$expected" "$log" || fail "$name" "The refusal does not name $expected. Last lines: $(tail -n 20 "$log")"
@@ -266,6 +270,8 @@ refusals() {
     --no-deps -e Jwt__SigningKey=Short-Key-20-chars-x ems-api
   run_refusal "S12 known admin password" "SeedAdmin:Password" 'Admin123!@#' \
     -e 'SeedAdmin__Password=Admin123!@#' ems-api
+  run_refusal "S12 no EMS connection string" "ConnectionStrings:DefaultConnection is required" "Server=sqlserver" \
+    --no-deps -e ConnectionStrings__DefaultConnection= ems-api
 }
 
 tools() {

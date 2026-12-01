@@ -333,7 +333,15 @@ catch (Exception ex) when (ex is not HostAbortedException)
         Log.Fatal("EMS.API refused to start: {Reason:l}", ex.Message);
     else
         Log.Fatal(ex, "EMS.API refused to start: {Reason:l}", ex.Message);
-    throw;
+
+    // Run as the application (dotnet EMS.API.dll), a settings refusal ends the process with exit code 1 and no
+    // "Unhandled exception" dump. Inside another host (the in-memory test host, EF design-time tools) the entry
+    // assembly is that host's, and the exception is rethrown so the host sees why start-up failed.
+    var runningAsTheApplication = System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly;
+    if (ex is not StartupSettingsException || !runningAsTheApplication)
+        throw;
+
+    Environment.ExitCode = 1;
 }
 finally
 {

@@ -95,6 +95,10 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Pukar.Usermanagement.Host terminated unexpectedly");
+    // B14: the exception is logged, not rethrown (no crash dump); the process still reports the failure. EF's
+    // design-time HostAbortedException is not a failure.
+    if (ex is not HostAbortedException)
+        Environment.ExitCode = 1;
 }
 finally
 {

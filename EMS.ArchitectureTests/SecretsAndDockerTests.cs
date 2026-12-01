@@ -121,22 +121,38 @@ public sealed class SecretsAndDockerTests
     }
 
     [Test]
-    public void A5_ExampleFile_UsesChangeMePlaceholders_ForEverySecret()
+    public void A5_ExampleFile_LeavesEveryRequiredSecretEmpty_AndDescribesEverySecret()
     {
+        // B14 round 2 (L6): a required secret has no usable value in the example, so compose's ${VAR:?message}
+        // stops a plain `docker compose up` with an unedited copy and names the variable.
+        var compose = File.ReadAllText(Path.Combine(RepoRoot, "docker-compose.yml"));
         var example = File.ReadAllText(Path.Combine(RepoRoot, "docker-compose.env.example"));
         var lines = example.Split('\n').Select(l => l.TrimEnd('\r')).ToList();
-        foreach (var (name, value) in ExampleEntries())
+        var required = new[] { "SQL_SA_PASSWORD", "MONGO_ROOT_PASSWORD", "JWT_SIGNING_KEY", "SEED_ADMIN_PASSWORD", "MONGO_EXPRESS_PASSWORD" };
+
+        Assert.Multiple(() =>
         {
-            if (!Regex.IsMatch(name, "PASSWORD|SECRET|KEY"))
-                continue;
+            foreach (var name in required)
+                Assert.That(compose, Does.Contain("${" + name + ":?"), $"{name} must be a required (:?) variable in docker-compose.yml.");
 
-            if (value.Length > 0)
-                Assert.That(value, Does.Contain(StartupSettingsCheck.ExampleMarker), $"{name} must have a change-me placeholder.");
+            foreach (var (name, value) in ExampleEntries())
+            {
+                if (!Regex.IsMatch(name, "PASSWORD|SECRET|KEY"))
+                    continue;
 
-            var index = lines.FindIndex(l => l.StartsWith(name + "=", StringComparison.Ordinal));
-            Assert.That(index, Is.GreaterThan(0));
-            Assert.That(lines[index - 1], Does.StartWith("#"), $"{name} needs a one-line description above it.");
-        }
+                if (required.Contains(name))
+                    Assert.That(value, Is.Empty, $"{name} must be empty in the example (no usable default).");
+                else if (value.Length > 0)
+                    Assert.That(value, Does.Contain(StartupSettingsCheck.ExampleMarker), $"{name} must be empty or a change-me placeholder.");
+
+                var index = lines.FindIndex(l => l.StartsWith(name + "=", StringComparison.Ordinal));
+                Assert.That(index, Is.GreaterThan(0));
+                Assert.That(lines[index - 1], Does.StartWith("#"), $"{name} needs a one-line description above it.");
+            }
+
+            foreach (var name in required)
+                Assert.That(ExampleEntries().Select(e => e.Name), Does.Contain(name));
+        });
     }
 
     // A6
@@ -192,6 +208,19 @@ public sealed class SecretsAndDockerTests
         var apiVolumes = Sequence(Services().Single(s => s.Key == "ems-api").Value, "volumes");
         Assert.That(apiVolumes, Does.Contain("ems-private-files:/app/App_Data/private"));
         Assert.That(apiVolumes, Does.Contain("ems-logo-files:/app/wwwroot/attachments/Organization"));
+    }
+
+    // B14 round 2 (M2): with no committed connection string, R5 refuses to start until one is set.
+    [TestCase("appsettings.json")]
+    [TestCase("appsettings.Development.json")]
+    [TestCase("appsettings.Docker.json")]
+    public void ApiSettingsFile_HoldsNoSqlConnectionString(string file)
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(ReadSetting(file, "ConnectionStrings", "DefaultConnection"), Is.Null);
+            Assert.That(ReadSetting(file, "ConnectionStrings", "UserManagementDb"), Is.Null);
+        });
     }
 
     [Test]

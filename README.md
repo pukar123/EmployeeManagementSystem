@@ -68,11 +68,11 @@ The **ems-web** client signs in at **`/login`** and stores tokens in the browser
 
 ```bash
 copy docker-compose.env.example .env     # macOS/Linux: cp docker-compose.env.example .env
-# edit .env: replace every change-me value (the file says how to generate each one)
+# edit .env: fill in every required value (the file says how to generate each one)
 docker compose up -d --build --wait
 ```
 
-Or double-click [start-ems-docker.bat](start-ems-docker.bat). Then open <http://127.0.0.1:3000> and sign in with `SEED_ADMIN_EMAIL` (default `admin@localhost`) and your `SEED_ADMIN_PASSWORD`. `--wait` returns when SQL Server, MongoDB, the API and the web app are all healthy. On first start the API creates and migrates both databases and creates the admin. If a required value is missing from `.env`, compose stops before starting anything and names the variable. If a value is a placeholder, a known default or too weak, the API container stops with one `EMS.API refused to start: ...` line (see `docker compose logs ems-api`).
+Or double-click [start-ems-docker.bat](start-ems-docker.bat). Then open <http://127.0.0.1:3000> and sign in with `SEED_ADMIN_EMAIL` (default `admin@localhost`) and your `SEED_ADMIN_PASSWORD`. `--wait` returns when SQL Server, MongoDB, the API and the web app are all healthy. On first start the API creates and migrates both databases and creates the admin. The required values are empty in the example file, so until you fill them in compose stops before starting anything and names the variable. If a value is a placeholder, a known default or too weak, the API container stops with exit code 1 and one `EMS.API refused to start: ...` line, with no stack trace (see `docker compose logs ems-api`).
 
 - **How the browser reaches the API.** The browser only talks to the web app (`http://127.0.0.1:3000`). Next.js forwards `/api/*` and `/attachments/*` to `http://ems-api:8080` inside the Docker network. That address is fixed when the web image is built (`EMS_API_INTERNAL_URL` build argument), so after changing it run `docker compose build ems-web`. Port 5246 is published for tools such as Postman.
 - **Uploads up to 16 MB.** The web app forwards request bodies up to 16 MB (`experimental.proxyClientMaxBodySize` in `ems-web/next.config.ts`; Next.js's default of 10 MB would cut off a 15 MB document). The API allows 16 MiB per upload request and 15 MB per file. Any reverse proxy you put in front must also allow at least 16 MB (for example nginx `client_max_body_size 16m;`).
@@ -118,8 +118,8 @@ Settings live in `EMS.API/appsettings.json`, `appsettings.Development.json` (`do
 
 | Key | Purpose |
 |-----|---------|
-| `ConnectionStrings:DefaultConnection` | SQL Server for EMS `AppDbContext` → `EMSDevDB` (required; user secret, or built from `SQL_SA_PASSWORD` in Docker) |
-| `ConnectionStrings:UserManagementDb` | SQL Server for `UserManagementDbContext` → `UserManagementDb` (required; must not equal `DefaultConnection`) |
+| `ConnectionStrings:DefaultConnection` | SQL Server for EMS `AppDbContext` → `EMSDevDB` (required; not in any committed file: user secret in Development, built from `SQL_SA_PASSWORD` in Docker, environment variable elsewhere) |
+| `ConnectionStrings:UserManagementDb` | SQL Server for `UserManagementDbContext` → `UserManagementDb` (required, set the same way; must not equal `DefaultConnection`) |
 | `ConnectionStrings:MongoLogs` | Optional (default empty = off). When set, turns on the Serilog MongoDB sink and the MongoDB health check |
 | `Jwt:Issuer` / `Jwt:Audience` | Token issuer/audience (`Pukar.Usermanagement` / `ems`) |
 | `Jwt:SigningKey` | Random key of 32+ characters that signs and checks tokens (required; user secret, or `JWT_SIGNING_KEY` in Docker) |
@@ -137,7 +137,7 @@ Settings live in `EMS.API/appsettings.json`, `appsettings.Development.json` (`do
 
 ### Start-up checks
 
-The API checks its settings before it registers anything or touches a database, in every environment. If a rule fails it logs one line, `EMS.API refused to start: <reason>`, and exits. The reason names the setting and how to set it; it never shows the value.
+The API checks its settings before it registers anything or touches a database, in every environment. If a rule fails it logs one line, `EMS.API refused to start: <reason>`, and exits with code 1 (no stack trace). The reason names the setting and how to set it; it never shows the value.
 
 | Rule | Refuses to start when |
 |------|----------------------|
@@ -145,7 +145,7 @@ The API checks its settings before it registers anything or touches a database, 
 | R2 | `Jwt:SigningKey` has fewer than 32 characters (or 32 UTF-8 bytes) |
 | R3 | `Jwt:SigningKey` is an example or previously published value, or contains `change-me` |
 | R4 | `Jwt:SigningKeyPem` or `Jwt:SigningKeyPemFile` is set |
-| R5 | `ConnectionStrings:DefaultConnection` is blank |
+| R5 | `ConnectionStrings:DefaultConnection` or `ConnectionStrings:UserManagementDb` is missing or blank. No committed settings file holds one, so this applies in Development too until you set the user secrets |
 | R6 | `SeedAdmin:Enabled` is true and `SeedAdmin:Password` is blank |
 | R7 | the seed password is a known default (`Admin123!@#`, `Admin123!`) or an example, or contains `change-me` |
 | R8 | the seed password does not meet `PasswordPolicy` (12+ characters with upper case, lower case, digit and symbol) |
@@ -185,7 +185,7 @@ Get-Content <your file> | dotnet user-secrets set --project EMS.API            #
 | `Jwt:SigningKey` | A random key of 32+ characters (`openssl rand -base64 48`) |
 | `SeedAdmin:Password` | Your own admin password (12+ characters with upper case, lower case, digit and symbol) |
 
-Then `dotnet run --project EMS.API --launch-profile http` starts the API, applies migrations and creates the admin (`admin@localhost` unless you also set `SeedAdmin:Email`). Without the secrets it refuses to start and names the missing setting and the command that fixes it. To reset a forgotten local admin password, set `SeedAdmin:ResetExistingPassword` to `true` in user secrets for one start, then remove it.
+Then `dotnet run --project EMS.API --launch-profile http` starts the API, applies migrations and creates the admin (`admin@localhost` unless you also set `SeedAdmin:Email`). Without the secrets (including the two connection strings, which no committed file provides) it refuses to start and names the missing setting and the command that fixes it. To reset a forgotten local admin password, set `SeedAdmin:ResetExistingPassword` to `true` in user secrets for one start, then remove it.
 
 **Databases from Docker, API on the host:** fill in `.env`, run `docker compose up -d sqlserver mongodb`, and use your `SQL_SA_PASSWORD` in the two connection-string secrets above.
 

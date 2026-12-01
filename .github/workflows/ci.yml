@@ -120,11 +120,15 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
-      - name: Generate a throwaway signing key
+      # B14 round 2: no committed settings file holds a connection string, and the API refuses to start without
+      # both (R5), so the EF tools' host gets them here, pointing at this job's throwaway SQL Server.
+      - name: Generate a throwaway signing key and the connection strings
         run: |
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
           echo "Jwt__SigningKey=$key" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__DefaultConnection=Server=localhost,1433;Database=$CI_DATABASE;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
+          echo "ConnectionStrings__UserManagementDb=Server=localhost,1433;Database=$UM_CI_DATABASE;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
 
       # dotnet-ef is pinned to the EF Core version the projects use (9.0.4).
       - name: Install dotnet-ef 9.0.4
@@ -573,6 +577,13 @@ jobs:
             exit 1
           fi
           echo "::notice title=Missing .env value::$(head -n 1 "$RUNNER_TEMP/compose-missing.log")"
+          # B14 round 2 (L6): an unedited copy of the example has no usable password, so compose stops too.
+          docker compose --env-file docker-compose.env.example config --quiet > "$RUNNER_TEMP/compose-example.log" 2>&1
+          if [ $? -eq 0 ] || ! grep -q "required variable" "$RUNNER_TEMP/compose-example.log"; then
+            bash .github/scripts/log-annotation.sh "Compose started from the unedited example file" "$RUNNER_TEMP/compose-example.log"
+            exit 1
+          fi
+          echo "::notice title=Unedited example file::$(head -n 1 "$RUNNER_TEMP/compose-example.log")"
 
       - name: Build the images
         run: |

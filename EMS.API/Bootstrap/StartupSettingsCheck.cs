@@ -120,15 +120,29 @@ public static class StartupSettingsCheck
                + "tokens are signed and checked with Jwt:SigningKey. Remove them.";
     }
 
-    /// <summary>R5. The User Management connection string keeps its own check in AddPukarUserManagement.</summary>
+    /// <summary>
+    /// R5: both connection strings. No committed settings file holds one, so they always come from user secrets
+    /// (Development), compose (Docker) or the environment. The User Management check in AddPukarUserManagement stays
+    /// as well; this one runs first, so a missing value is a clean refusal.
+    /// </summary>
     public static string? CheckDefaultConnection(IConfiguration configuration)
     {
-        if (!string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection")))
-            return null;
+        if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("DefaultConnection")))
+        {
+            return "ConnectionStrings:DefaultConnection is required (EMS database). "
+                   + "Development: dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<connection string>\" --project EMS.API. "
+                   + "Docker: it is built from SQL_SA_PASSWORD in .env.";
+        }
 
-        return "ConnectionStrings:DefaultConnection is required (EMS database). "
-               + "Development: dotnet user-secrets set \"ConnectionStrings:DefaultConnection\" \"<connection string>\" --project EMS.API. "
-               + "Docker: it is built from SQL_SA_PASSWORD in .env.";
+        if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("UserManagementDb"))
+            && string.IsNullOrWhiteSpace(configuration.GetConnectionString("UserManagement")))
+        {
+            return "ConnectionStrings:UserManagementDb is required (User Management database). "
+                   + "Development: dotnet user-secrets set \"ConnectionStrings:UserManagementDb\" \"<connection string>\" --project EMS.API. "
+                   + "Docker: it is built from SQL_SA_PASSWORD in .env.";
+        }
+
+        return null;
     }
 
     /// <summary>R6 to R9. Only when <c>SeedAdmin:Enabled</c> is true.</summary>

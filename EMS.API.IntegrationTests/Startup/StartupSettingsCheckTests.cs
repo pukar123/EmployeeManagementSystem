@@ -83,6 +83,34 @@ public sealed class StartupSettingsCheckTests
     }
 
     [Test]
+    public void U5_MissingDefaultConnection_IsR5()
+    {
+        var configuration = ConfigurationWithout("ConnectionStrings:DefaultConnection");
+
+        Assert.That(StartupSettingsCheck.FindProblem(configuration, new TestEnvironment("Development")),
+            Does.StartWith("ConnectionStrings:DefaultConnection is required (EMS database)."));
+    }
+
+    [Test]
+    public void U5_MissingUserManagementConnection_IsR5()
+    {
+        var configuration = ConfigurationWithout("ConnectionStrings:UserManagementDb");
+
+        var message = StartupSettingsCheck.FindProblem(configuration, new TestEnvironment("Development"));
+        Assert.That(message, Does.StartWith("ConnectionStrings:UserManagementDb is required (User Management database)."));
+        Assert.That(message, Does.Contain("dotnet user-secrets set \"ConnectionStrings:UserManagementDb\""));
+    }
+
+    [Test]
+    public void U5_R5_NamesTheUserSecretsCommandAndTheDotEnvVariable()
+    {
+        var message = Problem(("ConnectionStrings:DefaultConnection", ""));
+
+        Assert.That(message, Does.Contain("dotnet user-secrets set \"ConnectionStrings:DefaultConnection\""));
+        Assert.That(message, Does.Contain("SQL_SA_PASSWORD"));
+    }
+
+    [Test]
     public void U6_SeedDisabled_WithEmptyPassword_Passes()
     {
         Assert.That(Problem(("SeedAdmin:Enabled", "false"), ("SeedAdmin:Password", "")), Is.Null);
@@ -215,6 +243,7 @@ public sealed class StartupSettingsCheckTests
         {
             ["Jwt:SigningKey"] = GoodKey,
             ["ConnectionStrings:DefaultConnection"] = "Server=localhost;Database=EMS;Integrated Security=true",
+            ["ConnectionStrings:UserManagementDb"] = "Server=localhost;Database=UM;Integrated Security=true",
             ["SeedAdmin:Enabled"] = "false",
             ["SeedAdmin:Email"] = "admin@localhost",
             ["Cors:AllowedOrigins:0"] = "http://localhost:3000",
@@ -222,6 +251,16 @@ public sealed class StartupSettingsCheckTests
         foreach (var (key, value) in changes)
             settings[key] = value;
 
+        return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+    }
+
+    /// <summary>Passing settings with <paramref name="key"/> not present at all (not even as null).</summary>
+    private static IConfiguration ConfigurationWithout(string key)
+    {
+        var complete = Configuration();
+        var settings = complete.AsEnumerable()
+            .Where(pair => pair.Value is not null && !string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase))
+            .ToDictionary(pair => pair.Key, pair => pair.Value);
         return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
     }
 

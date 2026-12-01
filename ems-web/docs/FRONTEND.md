@@ -180,7 +180,7 @@ Open **http://localhost:3000**.
 
 ## 9. Docker Compose (full stack)
 
-From the **solution root** (copy `docker-compose.env.example` to `.env` and replace every `change-me` value first):
+From the **solution root** (copy `docker-compose.env.example` to `.env` and fill in every required value first):
 
 ```bash
 docker compose up -d --build --wait

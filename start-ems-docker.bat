@@ -14,7 +14,7 @@ echo.
 if not exist ".env" (
   echo ERROR: .env not found.
   echo   1. copy docker-compose.env.example .env
-  echo   2. Open .env and replace every change-me value.
+  echo   2. Open .env and fill in every required value (the file says how).
   echo   3. Run this file again.
   exit /b 1
 )

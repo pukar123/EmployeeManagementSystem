@@ -52,6 +52,30 @@ public sealed class StartupRefusalTests
         Assert.That(message, Does.StartWith("SeedAdmin:Enabled is true but SeedAdmin:Password is empty."));
     }
 
+    [TestCase("ConnectionStrings:DefaultConnection", "ConnectionStrings:DefaultConnection is required (EMS database).")]
+    [TestCase("ConnectionStrings:UserManagementDb", "ConnectionStrings:UserManagementDb is required (User Management database).")]
+    public void R5_BlankConnectionString_ApiDoesNotStart(string key, string expected)
+    {
+        // The committed settings files hold no connection string (B14 round 2), so the harness value is the only one.
+        var message = RefusalMessage(new() { [key] = "" });
+
+        Assert.That(message, Does.StartWith(expected));
+    }
+
+    [Test]
+    public void R5_Development_WithoutUserSecrets_ApiDoesNotStart()
+    {
+        // appsettings.Development.json no longer satisfies R5 with a password-less connection string.
+        var message = RefusalMessage(new()
+        {
+            ["environment"] = "Development",
+            ["ConnectionStrings:DefaultConnection"] = "",
+            ["Database:ApplyMigrationsOnStartup"] = "false",
+        });
+
+        Assert.That(message, Does.StartWith("ConnectionStrings:DefaultConnection is required (EMS database)."));
+    }
+
     [Test]
     public void I5_SeedDisabledWithEmptyPassword_ApiStarts()
     {

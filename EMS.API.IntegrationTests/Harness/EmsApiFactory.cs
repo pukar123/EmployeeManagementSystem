@@ -190,6 +190,11 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("Jwt:Audience", Audience);
         builder.UseSetting("Jwt:SigningKey", TestSigningKey);
         builder.UseSetting("ConnectionStrings:MongoLogs", string.Empty);
+        // B14: no committed settings file holds a connection string any more, and the start-up check (R5) refuses to
+        // start without both. The harness swaps the databases (InMemory or the fixture's SQL Server), so these
+        // placeholders are never used to connect.
+        builder.UseSetting("ConnectionStrings:DefaultConnection", "Server=harness-not-used;Database=ems");
+        builder.UseSetting("ConnectionStrings:UserManagementDb", "Server=harness-not-used;Database=um");
         builder.UseSetting("SeedAdmin:Enabled", "false");
         builder.UseSetting("Smtp:Host", string.Empty);
 

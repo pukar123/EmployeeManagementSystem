@@ -2,7 +2,7 @@
 # Management runs in-process) and ems-web. For one machine only: every port is bound to 127.0.0.1.
 #
 #   copy docker-compose.env.example .env      (macOS/Linux: cp docker-compose.env.example .env)
-#   fill in every required value in .env (never commit .env)
+#   fill in every required value in .env (they are empty in the example; never commit .env)
 #   docker compose up -d --build --wait
 #
 # Then open http://127.0.0.1:3000 and sign in with SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD from .env.
@@ -83,6 +83,8 @@ services:
       context: .
       dockerfile: EMS.API/Dockerfile
     container_name: ems-api-dev
+    # A small init process as PID 1 forwards signals and reaps processes, so dotnet is not PID 1.
+    init: true
     environment:
       # Never Development: the Docker environment (appsettings.Docker.json) turns on migrations at start-up and the
       # admin seed, whose password comes only from .env.
