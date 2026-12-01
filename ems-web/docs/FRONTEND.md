@@ -149,7 +149,14 @@ The app loads the current organization from **EMS** `GET /api/Organizations` (si
 
 ### Docker / `docker compose` build
 
-When building the **`ems-web`** image, both `NEXT_PUBLIC_*` values are passed as **Docker build args** (browser-reachable host ports, not Docker service names). Changing them requires a **rebuild**.
+The **`ems-web`** image takes two **build arguments** (B14), both fixed when `next build` runs, so changing them requires a **rebuild**:
+
+| Build argument | Compose value | Effect |
+|----------------|---------------|--------|
+| `EMS_API_INTERNAL_URL` | `http://ems-api:8080` | Where Next.js forwards `/api/*` and `/attachments/*` (the API inside the Docker network). With `output: "standalone"` the rewrites are written at build time. |
+| `NEXT_PUBLIC_EMS_API_BASE_URL` | empty | Empty means the browser calls the web app's own origin, so no CORS is needed. Advanced: if set, the browser calls that API origin directly, the rewrites are turned off, and the API's `Cors:AllowedOrigins` must allow the web origin. |
+
+`NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` is no longer a build argument: sign-in goes to EMS.API through the same rewrite.
 
 ---
 
@@ -173,23 +180,28 @@ Open **http://localhost:3000**.
 
 ## 9. Docker Compose (full stack)
 
-From the **solution root**:
+From the **solution root** (copy `docker-compose.env.example` to `.env` and replace every `change-me` value first):
 
 ```bash
-docker compose up -d --build
+docker compose up -d --build --wait
 ```
 
-Services:
+Services (every port is bound to `127.0.0.1`, so only this machine can reach them):
 
 | Service | Port | Role |
 |---------|------|------|
 | `sqlserver` | 1433 | Shared instance; databases `EMSDevDB` and `UserManagementDb` |
-| `mongodb` / `redis` | 27017 / 6379 | EMS supporting stores |
-| `usermanagement-api` | 5137 | Identity host |
-| `ems-api` | 5246 | EMS.API (calls UM over the Docker network) |
-| `ems-web` | 3000 | Next.js UI |
+| `mongodb` | 27017 | API logs |
+| `ems-api` | 5246 | EMS.API, including sign-in and User Management (in-process) |
+| `ems-web` | 3000 | Next.js UI; open `http://127.0.0.1:3000` |
 
-`next.config.ts` sets `output: "standalone"` for the `Dockerfile` entrypoint (`node server.js`).
+There is no User Management host (port 5137) in Docker.
+
+- **Same origin.** The browser only calls `http://127.0.0.1:3000`. Next.js forwards `/api/*` and `/attachments/*` to `http://ems-api:8080` (see the build arguments above).
+- **Uploads.** Next.js buffers a forwarded request body only up to `experimental.proxyClientMaxBodySize` (default 10 MB) and silently cuts off the rest. `next.config.ts` sets it to `16mb`, above the API's 16 MiB upload request limit, so a 15 MB document reaches the API whole. CI uploads a 15 MB PDF through the web app to prove it.
+- **Refresh.** With an empty `NEXT_PUBLIC_EMS_API_BASE_URL`, token refresh uses the relative path `/api/auth/refresh`.
+
+`next.config.ts` sets `output: "standalone"` for the `Dockerfile` entrypoint (`node server.js`). The image runs as the non-root `nextjs` user.
 
 ---
 
@@ -253,7 +265,8 @@ npm run build
 | “EMS unavailable” after login | EMS.API down or wrong `NEXT_PUBLIC_EMS_API_BASE_URL` | Start EMS (`npm run dev:api`) and verify port `5246`. |
 | “Identity operation pending” | EMS cannot reach UM for invite/link/role sync | Check EMS `UserManagementApi:BaseUrl` and UM health. |
 | `401` / authentication expired | Refresh token invalid or UM refresh failed | Sign in again; confirm UM refresh endpoint. |
-| Docker web image stale env | `NEXT_PUBLIC_*` baked at **build** | Rebuild image: `docker compose build --no-cache ems-web`. |
+| Docker web image stale env | `NEXT_PUBLIC_*` and `EMS_API_INTERNAL_URL` are fixed at **build** | Rebuild image: `docker compose build --no-cache ems-web`. |
+| Docker upload over 10 MB arrives cut off | An image built before `proxyClientMaxBodySize` was set | Rebuild `ems-web`. |
 
 ---
 
@@ -263,7 +276,7 @@ npm run build
 |----------|---------|
 | [ems-web/README.md](../README.md) | Short quick start in `ems-web` |
 | [Root README](../../README.md) | Backend solution, Docker Compose overview, EMS.API |
-| [docker-compose.env.example](../../docker-compose.env.example) | Optional Compose overrides for web build args |
+| [docker-compose.env.example](../../docker-compose.env.example) | The `.env` values Docker Compose needs (passwords, signing key, admin) |
 
 ---
 

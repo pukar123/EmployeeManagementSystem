@@ -60,7 +60,7 @@ Open **http://localhost:3000**.
 
 ## Docker
 
-From the **solution root**: `docker compose up -d --build` runs SQL Server (separate `EMSDevDB` and `UserManagementDb`), MongoDB, Redis, **usermanagement-api**, **ems-api**, and **ems-web**. Details: [docs/FRONTEND.md](docs/FRONTEND.md).
+From the **solution root**, after copying `docker-compose.env.example` to `.env` and filling it in: `docker compose up -d --build --wait` runs SQL Server (separate `EMSDevDB` and `UserManagementDb`), MongoDB, **ems-api** and **ems-web** (no User Management host and no port 5137). Open `http://127.0.0.1:3000`. The browser calls the web app's own origin and Next.js forwards `/api/*` and `/attachments/*` to `http://ems-api:8080` (the `EMS_API_INTERNAL_URL` build argument), with request bodies up to 16 MB (`experimental.proxyClientMaxBodySize`). Details: [docs/FRONTEND.md](docs/FRONTEND.md#9-docker-compose-full-stack) and the [root README](../README.md#docker-compose-one-command).
 
 ---
 

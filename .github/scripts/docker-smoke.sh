@@ -118,12 +118,17 @@ smoke() {
 
   auth=(-H "Authorization: Bearer $token")
 
-  # S5: an organisation, an employee and a document type.
-  jq -n '{name: "CI Smoke Organisation", code: "CISMOKE", isActive: true}' > "$WORK/org.json"
-  http POST "$WEB/api/Organizations" "${auth[@]}" -H 'Content-Type: application/json' --data-binary "@$WORK/org.json"
-  expect_status "S5 create an organisation" 201
+  # S5: an organisation (EMS allows one per instance, so an existing one is used), an employee and a document type.
   local org_id
-  org_id=$(jq -r '.id' "$WORK/body")
+  http GET "$WEB/api/Organizations" "${auth[@]}"
+  expect_status "S5 list organisations" 200
+  org_id=$(jq -r '.[0].id // empty' "$WORK/body")
+  if [ -z "$org_id" ]; then
+    jq -n '{name: "CI Smoke Organisation", code: "CISMOKE", isActive: true}' > "$WORK/org.json"
+    http POST "$WEB/api/Organizations" "${auth[@]}" -H 'Content-Type: application/json' --data-binary "@$WORK/org.json"
+    expect_status "S5 create an organisation" 201
+    org_id=$(jq -r '.id' "$WORK/body")
+  fi
   save org_id "$org_id"
 
   jq -n --argjson org "$org_id" '{organizationId: $org, firstName: "Casey", lastName: "Smoke",

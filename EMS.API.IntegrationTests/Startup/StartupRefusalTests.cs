@@ -1,3 +1,4 @@
+using System.Runtime.Versioning;
 using EMS.API.Bootstrap;
 using EMS.API.IntegrationTests.Harness;
 using EMS.API.IntegrationTests.Storage;
@@ -111,6 +112,7 @@ public sealed class StartupRefusalTests
 
     [Test]
     [Platform(Exclude = "Win", Reason = "Folder permissions are set with Unix file modes.")]
+    [UnsupportedOSPlatform("windows")]
     public void I13_PrivateRootNotWritable_ApiDoesNotStart()
     {
         using var temp = new TempFolder();
