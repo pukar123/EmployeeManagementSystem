@@ -1,32 +1,57 @@
-# See https://aka.ms/customizecontainer to learn how to customize your debug container and how Visual Studio uses this Dockerfile to build your images for faster debugging.
+# EMS.API — Linux image (B14). Used by docker-compose.yml and by Visual Studio's "Container (Dockerfile)" profile.
+# Build context: the repository root (docker build -f EMS.API/Dockerfile .).
+#
+# The project files are copied first so `dotnet restore` is cached until a .csproj changes. Every project EMS.API
+# references, directly or indirectly, must be listed in BOTH copy blocks below (an architecture test checks this).
 
-# Depending on the operating system of the host machines(s) that will build or run the containers, the image specified in the FROM statement may need to be changed.
-# For more information, please see https://aka.ms/containercompat
-
-# This stage is used when running from VS in fast mode (Default for Debug configuration)
-FROM mcr.microsoft.com/dotnet/aspnet:9.0-nanoserver-1809 AS base
-WORKDIR /app
-EXPOSE 8080
-EXPOSE 8081
-
-
-# This stage is used to build the service project
-FROM mcr.microsoft.com/dotnet/sdk:9.0-nanoserver-1809 AS build
-ARG BUILD_CONFIGURATION=Release
+FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
 WORKDIR /src
+
+COPY ["Pukar.Usermanagement/Directory.Build.props", "Pukar.Usermanagement/"]
 COPY ["EMS.API/EMS.API.csproj", "EMS.API/"]
-RUN dotnet restore "./EMS.API/EMS.API.csproj"
-COPY . .
-WORKDIR "/src/EMS.API"
-RUN dotnet build "./EMS.API.csproj" -c %BUILD_CONFIGURATION% -o /app/build
+COPY ["EMS.Application/EMS.Application.csproj", "EMS.Application/"]
+COPY ["EMS.Domain/EMS.Domain.csproj", "EMS.Domain/"]
+COPY ["EMS.Infrastructure/EMS.Infrastructure.csproj", "EMS.Infrastructure/"]
+COPY ["Pukar.Notifications/Pukar.Notifications.Application/Pukar.Notifications.Application.csproj", "Pukar.Notifications/Pukar.Notifications.Application/"]
+COPY ["Pukar.Notifications/Pukar.Notifications.Domain/Pukar.Notifications.Domain.csproj", "Pukar.Notifications/Pukar.Notifications.Domain/"]
+COPY ["Pukar.Usermanagement/Pukar.Shared/Pukar.Shared.csproj", "Pukar.Usermanagement/Pukar.Shared/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Contracts/Pukar.Usermanagement.Contracts.csproj", "Pukar.Usermanagement/Pukar.Usermanagement.Contracts/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Domain/Pukar.Usermanagement.Domain.csproj", "Pukar.Usermanagement/Pukar.Usermanagement.Domain/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Application/Pukar.Usermanagement.Application.csproj", "Pukar.Usermanagement/Pukar.Usermanagement.Application/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Infrastructure/Pukar.Usermanagement.Infrastructure.csproj", "Pukar.Usermanagement/Pukar.Usermanagement.Infrastructure/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.API/Pukar.Usermanagement.API.csproj", "Pukar.Usermanagement/Pukar.Usermanagement.API/"]
+RUN dotnet restore "EMS.API/EMS.API.csproj"
 
-# This stage is used to publish the service project to be copied to the final stage
-FROM build AS publish
-ARG BUILD_CONFIGURATION=Release
-RUN dotnet publish "./EMS.API.csproj" -c %BUILD_CONFIGURATION% -o /app/publish /p:UseAppHost=false
+COPY ["EMS.API/", "EMS.API/"]
+COPY ["EMS.Application/", "EMS.Application/"]
+COPY ["EMS.Domain/", "EMS.Domain/"]
+COPY ["EMS.Infrastructure/", "EMS.Infrastructure/"]
+COPY ["Pukar.Notifications/Pukar.Notifications.Application/", "Pukar.Notifications/Pukar.Notifications.Application/"]
+COPY ["Pukar.Notifications/Pukar.Notifications.Domain/", "Pukar.Notifications/Pukar.Notifications.Domain/"]
+COPY ["Pukar.Usermanagement/Pukar.Shared/", "Pukar.Usermanagement/Pukar.Shared/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Contracts/", "Pukar.Usermanagement/Pukar.Usermanagement.Contracts/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Domain/", "Pukar.Usermanagement/Pukar.Usermanagement.Domain/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Application/", "Pukar.Usermanagement/Pukar.Usermanagement.Application/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.Infrastructure/", "Pukar.Usermanagement/Pukar.Usermanagement.Infrastructure/"]
+COPY ["Pukar.Usermanagement/Pukar.Usermanagement.API/", "Pukar.Usermanagement/Pukar.Usermanagement.API/"]
+RUN dotnet publish "EMS.API/EMS.API.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
-# This stage is used in production or when running from VS in regular mode (Default when not using the Debug configuration)
-FROM base AS final
+FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS final
+
+# curl is used by the compose health check (GET /health).
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
-COPY --from=publish /app/publish .
+COPY --from=build /app/publish .
+
+# The application files stay owned by root (read-only for the API). Only the storage folders belong to the image's
+# non-root "app" user ($APP_UID). A new named volume mounted on one of these folders takes this ownership.
+RUN mkdir -p /app/App_Data/private/Employee /app/App_Data/private/Leave /app/wwwroot/attachments/Organization \
+    && chown -R "$APP_UID:$APP_UID" /app/App_Data /app/wwwroot
+
+USER $APP_UID
+ENV ASPNETCORE_HTTP_PORTS=8080
+EXPOSE 8080
 ENTRYPOINT ["dotnet", "EMS.API.dll"]

@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
+using EMS.API.Bootstrap;
 using Microsoft.IdentityModel.Tokens;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Contracts.ServiceAuth;
@@ -11,8 +12,8 @@ namespace EMS.API.Auth;
 /// <summary>
 /// Single-host authentication for the consolidated EMS.API deployment.
 /// User Management now runs in-process, so EMS validates the JWTs it issues locally
-/// using the same signing configuration as <c>IJwtTokenService</c> — there is no longer
-/// any remote JWKS fetch. This is the only <c>AddAuthentication</c> registration and it
+/// with the same symmetric key (<c>Jwt:SigningKey</c>) as <c>IJwtTokenService</c> — there is no
+/// remote JWKS fetch and no RSA key. This is the only <c>AddAuthentication</c> registration and it
 /// owns the default schemes.
 /// </summary>
 public static class UserManagementJwtExtensions
@@ -122,28 +123,15 @@ public static class UserManagementJwtExtensions
 
     private static SecurityKey ResolveSigningKey(IConfiguration configuration)
     {
-        // Prefer an RSA PEM if one is configured (also allows JWKS publishing for external
-        // consumers); otherwise fall back to the shared symmetric signing key.
-        var pem = configuration[$"{JwtTokenOptions.SectionName}:SigningKeyPem"];
-        var pemFile = configuration[$"{JwtTokenOptions.SectionName}:SigningKeyPemFile"];
-        if (string.IsNullOrWhiteSpace(pem) && !string.IsNullOrWhiteSpace(pemFile))
-        {
-            var path = Path.IsPathRooted(pemFile) ? pemFile : Path.Combine(Directory.GetCurrentDirectory(), pemFile);
-            pem = File.ReadAllText(path);
-        }
-
-        if (!string.IsNullOrWhiteSpace(pem))
-        {
-            var rsa = System.Security.Cryptography.RSA.Create();
-            rsa.ImportFromPem(pem);
-            return new RsaSecurityKey(rsa);
-        }
-
+        // B14: tokens are issued with the symmetric key (AddPukarUserManagement with useRsaSigning: false), so they are
+        // validated with the same key. An RSA key (Jwt:SigningKeyPem / SigningKeyPemFile) is refused at start-up by
+        // StartupSettingsCheck (R4), which also refuses a missing, short or example key (R1 to R3). This check stays as
+        // a guard for any host that skips StartupSettingsCheck.
         var signingKey = configuration[$"{JwtTokenOptions.SectionName}:SigningKey"];
-        if (string.IsNullOrWhiteSpace(signingKey) || signingKey.Length < 32)
-            throw new InvalidOperationException(
-                "Jwt:SigningKeyPem (RSA) or Jwt:SigningKey (32+ chars) is required to validate User Management tokens.");
+        var problem = StartupSettingsCheck.CheckSigningKey(signingKey);
+        if (problem is not null)
+            throw new StartupSettingsException(problem);
 
-        return new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey));
+        return new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey!));
     }
 }

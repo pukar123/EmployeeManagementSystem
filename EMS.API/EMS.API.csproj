@@ -5,7 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UserSecretsId>303355b6-3df5-48ff-aed6-3b7454782e1f</UserSecretsId>
-    <DockerDefaultTargetOS>Windows</DockerDefaultTargetOS>
+    <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
+    <DockerfileContext>..</DockerfileContext>
   </PropertyGroup>
 
   <ItemGroup>
@@ -25,6 +26,12 @@
     <PackageReference Include="Serilog.Enrichers.Environment" Version="3.0.1" />
     <PackageReference Include="Serilog.Settings.Configuration" Version="9.0.0" />
     <PackageReference Include="Serilog.Sinks.MongoDB" Version="7.0.0" />
+  </ItemGroup>
+
+  <!-- B14: the user-secrets example is documentation only. It is never copied to the build or publish output
+       (the Web SDK would otherwise treat it as content) and is excluded from the Docker context. -->
+  <ItemGroup>
+    <Content Remove="secrets.example.json" />
   </ItemGroup>
 
   <ItemGroup>

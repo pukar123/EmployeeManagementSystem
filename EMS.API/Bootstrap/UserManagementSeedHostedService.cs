@@ -59,18 +59,15 @@ public sealed class UserManagementSeedHostedService : IHostedService
             }
 
             var options = scope.ServiceProvider.GetRequiredService<IOptions<SeedAdminOptions>>().Value;
-            if (!options.Enabled || string.IsNullOrWhiteSpace(options.Password))
+            if (!options.Enabled)
             {
-                _logger.LogInformation("Seed admin user skipped (SeedAdmin:Enabled=false or Password empty).");
+                _logger.LogInformation("Seed admin user skipped (SeedAdmin:Enabled=false).");
                 return;
             }
 
+            // B14: with seeding on, StartupSettingsCheck has already refused to start on a blank, known or weak
+            // password or a blank email (R6 to R9), so both are set and acceptable here.
             var email = options.Email.Trim();
-            if (string.IsNullOrWhiteSpace(email))
-            {
-                _logger.LogWarning("Seed admin skipped: SeedAdmin:Email is empty.");
-                return;
-            }
 
             var passwordHasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
             var normalized = EmailNormalizer.Normalize(email);

@@ -23,6 +23,11 @@
 **/values.dev.yaml
 **/App_Data
 **/wwwroot/attachments
+**/TestResults*
+**/secrets.example.json
+artifacts/
+ems-web/
+docs/
 LICENSE
 README.md
 !**/.gitignore

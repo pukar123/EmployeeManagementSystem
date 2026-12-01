@@ -50,6 +50,11 @@ try
 {
     var builder = WebApplication.CreateBuilder(args);
 
+    // B14: refuse to start with a missing, short or published signing key, an RSA key, no EMS connection string, a
+    // known or weak seed admin password, or no CORS origin outside Development. Runs before any service is registered
+    // and before any database work, in every environment.
+    StartupSettingsCheck.Run(builder.Configuration, builder.Environment);
+
     builder.Host.UseSerilog((context, _, configuration) =>
     {
         configuration.ReadFrom.Configuration(context.Configuration);
@@ -65,25 +70,9 @@ try
     {
         options.AddPolicy("EmsWeb", policy =>
         {
-            var corsOrigins = builder.Configuration.GetSection(CorsOptions.SectionName).Get<string[]>()
-                ?? Array.Empty<string>();
-
-            if (corsOrigins.Length == 0 && builder.Environment.IsDevelopment())
-            {
-                corsOrigins =
-                [
-                    "http://localhost:3000",
-                    "https://localhost:3000",
-                    "http://127.0.0.1:3000",
-                    "https://127.0.0.1:3000",
-                ];
-            }
-
-            if (corsOrigins.Length == 0 && !builder.Environment.IsDevelopment())
-            {
-                throw new InvalidOperationException(
-                    "Cors:AllowedOrigins must contain at least one origin outside Development.");
-            }
+            // B25: origins come from Cors:AllowedOrigins (Development falls back to the local web app origins).
+            // StartupSettingsCheck has already refused to start without one outside Development (R10).
+            var corsOrigins = StartupSettingsCheck.ReadCorsOrigins(builder.Configuration, builder.Environment);
 
             // Retry-After and Content-Disposition are not CORS-safelisted response headers. Expose them so the web
             // app can read how long to wait after a 429 from the auth endpoints, and the file name of a download.
@@ -100,8 +89,12 @@ try
     var webRootPath = builder.Environment.WebRootPath ?? Path.Combine(builder.Environment.ContentRootPath, "wwwroot");
     var storageOptions = builder.Configuration.GetSection(StorageOptions.SectionName).Get<StorageOptions>() ?? new StorageOptions();
     var privateRootPath = PrivateFileStore.ResolveRoot(storageOptions.PrivateRoot, builder.Environment.ContentRootPath, webRootPath);
-    Directory.CreateDirectory(Path.Combine(privateRootPath, PrivateFileStore.EmployeeFolder));
-    Directory.CreateDirectory(Path.Combine(privateRootPath, PrivateFileStore.LeaveFolder));
+    var logoRootPath = Path.Combine(webRootPath, "attachments", "Organization");
+    // B14 R11: every folder the API writes to must be writable by its user (in Docker, the non-root app user).
+    StorageFolderCheck.EnsureWritable(privateRootPath);
+    StorageFolderCheck.EnsureWritable(Path.Combine(privateRootPath, PrivateFileStore.EmployeeFolder));
+    StorageFolderCheck.EnsureWritable(Path.Combine(privateRootPath, PrivateFileStore.LeaveFolder));
+    StorageFolderCheck.EnsureWritable(logoRootPath);
     builder.Services.AddSingleton(sp => new PrivateFileStore(privateRootPath, sp.GetRequiredService<ILogger<PrivateFileStore>>()));
     builder.Services.AddScoped<PublicToPrivateFileMover>();
     builder.Services.Configure<EmployeeSchedulingOptions>(
@@ -111,6 +104,7 @@ try
     builder.Services.AddHostedService<EmsRbacSeedHostedService>();
     builder.Services.AddHostedService<RoleKeyBackfillHostedService>();
     builder.Services.AddHostedService<PrivateFileMoveHostedService>();
+    builder.Services.AddHostedService<LegacyPublicFilesWarningHostedService>();
     builder.Services.AddHostedService<EmployeeScheduledChangeWorker>();
     builder.Services.AddHostedService<ScheduledChangeReminderWorker>();
     builder.Services.AddHostedService<DocumentExpiryNotificationWorker>();
@@ -253,24 +247,25 @@ try
 
     var app = builder.Build();
 
+    // B14: migrations at start-up are a setting (Database:ApplyMigrationsOnStartup): false by default and in Testing,
+    // true in appsettings.Development.json and appsettings.Docker.json. UM migrations first, then EMS, each against
+    // its own database. The destructive legacy [um] drop migration is operator-gated inside the migration itself and
+    // will NOT run without an explicit approval marker. Production applies migrations explicitly via the documented
+    // `dotnet ef database update` commands.
+    if (app.Configuration.GetValue<bool>("Database:ApplyMigrationsOnStartup"))
+    {
+        using var scope = app.Services.CreateScope();
+        var umDb = scope.ServiceProvider.GetRequiredService<Pukar.Usermanagement.Domain.Database.UserManagementDbContext>();
+        umDb.Database.Migrate();
+        Log.Information("Applied pending EF Core migrations for UserManagementDbContext ({Environment}).", app.Environment.EnvironmentName);
+
+        var appDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        appDb.Database.Migrate();
+        Log.Information("Applied pending EF Core migrations for AppDbContext ({Environment}).", app.Environment.EnvironmentName);
+    }
+
     if (app.Environment.IsDevelopment())
     {
-        // Development convenience only: apply UM migrations first, then EMS migrations, each
-        // against its own database. The destructive legacy [um] drop migration is
-        // operator-gated inside the migration itself and will NOT run without an explicit
-        // approval marker. Production applies migrations explicitly via the documented
-        // `dotnet ef database update` commands.
-        using (var scope = app.Services.CreateScope())
-        {
-            var umDb = scope.ServiceProvider.GetRequiredService<Pukar.Usermanagement.Domain.Database.UserManagementDbContext>();
-            umDb.Database.Migrate();
-            Log.Information("Applied pending EF Core migrations for UserManagementDbContext -> UserManagementDb (Development).");
-
-            var appDb = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-            appDb.Database.Migrate();
-            Log.Information("Applied pending EF Core migrations for AppDbContext -> EMSDevDB (Development).");
-        }
-
         app.MapOpenApi().AllowAnonymous();
     }
 
@@ -289,8 +284,6 @@ try
 
     app.UseHttpsRedirection();
 
-    var logoRootPath = Path.Combine(webRootPath, "attachments", "Organization");
-    Directory.CreateDirectory(logoRootPath);
 
     // Only public organisation logos are served as static files, so this may run before authentication.
     // Nothing else under wwwroot is served: other paths fall through to routing and return 404.
@@ -331,6 +324,24 @@ try
     Log.Information("EMS.API starting ({Environment})", app.Environment.EnvironmentName);
 
     app.Run();
+}
+catch (Exception ex) when (ex is not HostAbortedException)
+{
+    // B14: one clear line for a refusal. A settings refusal carries its own message (never a secret value), so the
+    // stack trace is left out; anything else keeps it. HostAbortedException (EF design-time tools) is not logged.
+    if (ex is StartupSettingsException)
+        Log.Fatal("EMS.API refused to start: {Reason:l}", ex.Message);
+    else
+        Log.Fatal(ex, "EMS.API refused to start: {Reason:l}", ex.Message);
+
+    // Run as the application (dotnet EMS.API.dll), a settings refusal ends the process with exit code 1 and no
+    // "Unhandled exception" dump. Inside another host (the in-memory test host, EF design-time tools) the entry
+    // assembly is that host's, and the exception is rethrown so the host sees why start-up failed.
+    var runningAsTheApplication = System.Reflection.Assembly.GetEntryAssembly() == typeof(Program).Assembly;
+    if (ex is not StartupSettingsException || !runningAsTheApplication)
+        throw;
+
+    Environment.ExitCode = 1;
 }
 finally
 {

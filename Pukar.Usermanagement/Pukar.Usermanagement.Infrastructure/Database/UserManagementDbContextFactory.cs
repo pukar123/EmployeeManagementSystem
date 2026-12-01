@@ -6,8 +6,9 @@ using Pukar.Usermanagement.Domain.Database;
 namespace Pukar.Usermanagement.Infrastructure.Database;
 
 /// <summary>
-/// Design-time factory for EF Core CLI. Prefers the same <c>EMS.API/appsettings.json</c> connection as the host app,
-/// then <c>UM_CONNECTION</c>, then LocalDB fallback.
+/// Design-time factory for EF Core CLI. Prefers <c>UM_CONNECTION</c>, then the host's appsettings files followed by
+/// environment variables (so <c>ConnectionStrings__UserManagementDb</c> wins over the files, B14), then a LocalDB fallback.
+/// The committed files hold no password; pass <c>--connection</c> or set one of those variables.
 /// </summary>
 public sealed class UserManagementDbContextFactory : IDesignTimeDbContextFactory<UserManagementDbContext>
 {
@@ -52,6 +53,7 @@ public sealed class UserManagementDbContextFactory : IDesignTimeDbContextFactory
                 .SetBasePath(apiRoot)
                 .AddJsonFile("appsettings.json", optional: false)
                 .AddJsonFile("appsettings.Development.json", optional: true)
+                .AddEnvironmentVariables()
                 .Build();
 
             var um = configuration.GetConnectionString("UserManagementDb")

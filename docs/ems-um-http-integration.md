@@ -40,12 +40,12 @@ Store secrets in user-secrets, environment variables, or a local `.env` file for
 
 | Secret | Local source |
 |--------|----------------|
-| SQL / Mongo / Redis passwords | `docker-compose.env.example` → copy to `.env` |
+| SQL / Mongo passwords, JWT signing key, seed admin password | Docker: `docker-compose.env.example` → copy to `.env`. Development: user secrets. See the [root README](../README.md#local-development) |
 | `EMS_UM_SERVICE_CLIENT_SECRET` | Same value in EMS `UserManagementApi:ServiceClientSecret` and UM `ServiceClients:Ems:Secret` |
 | JWT RSA private key | `dotnet run --project Pukar.Usermanagement/tools/GenRsaKey -- ./secrets/dev-rsa-key.pem` (gitignored) |
 | EMS CORS | `Cors:AllowedOrigins` in EMS appsettings or `Cors__AllowedOrigins__*` env vars |
 
-Docker Compose: `cp docker-compose.env.example .env`, edit placeholders, then `docker compose up -d --build`.
+Docker Compose: `cp docker-compose.env.example .env`, fill in every required value, then `docker compose up -d --build --wait`. See the [root README](../README.md#docker-compose-one-command).
 
 ## Internal API idempotency (User Management)
 
