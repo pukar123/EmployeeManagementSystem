@@ -198,3 +198,24 @@
 - Reviewer: strengths — careful design that never locks anyone out permanently and doesn't reveal which emails exist. Three problems introduced were fixed before merge (look-alike spellings, the weakened "forgot password" email limit, lock history giving away real accounts). Remaining: a determined attacker with many addresses can still block new sign-ins of a known account for a while (new task B43); the lock works on one server only plus small edge cases (new task B44); storing emails in one exact form in the database (new task B45); a line added to B32.
 - PR: see the B13 pull request into development
 - Needs the CEO: nothing new. When deploying, any user whose email has non-English letters and was saved before this change may need an admin to re-save their email (B45 will make this automatic). Still open: delete the throwaway `probe/*` branches on GitHub and pause the old "EMS daily build" scheduled task.
+
+## 2026-12-02 — B14 Secrets out of the repository; Docker that works with one command (also B25)
+- Outcome: Done (3 build rounds after the Tester and Reviewer found problems)
+- What changed:
+  - Passwords and keys are gone from the project's settings files: the database password, the sign-in signing key and the default admin password. On your computer they now live in .NET "user secrets"; in Docker they come from a private `.env` file that is never saved to GitHub.
+  - EMS refuses to start, with one clear message naming what's wrong, if a required setting is missing, the signing key is the example or too short, or the admin password is a known default. It stops cleanly instead of crashing.
+  - Docker now works with one command: everything starts in the right order, waits for the database to be healthy, runs without administrator rights, and is reachable only from your own computer. The database viewer needs a password and is optional.
+  - Uploads up to 16 MB work through the website (before, anything over 10 MB was cut off); bigger files get a clear "too large" answer.
+  - The start-up bug in the web-access (CORS) setting (B25) is fixed.
+  - The database tools developers use on their own computer read the same private settings, and a new automatic check keeps them working.
+  - New fifth automatic GitHub check, "Docker build and smoke test": builds and starts the whole system, signs in, uploads and downloads a 15 MB file, and confirms the bad-setting refusals.
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all five GitHub checks green: 1083 .NET tests passed plus all 23 real SQL Server tests; 98 frontend tests; migrations apply cleanly with no pending changes; the Docker smoke test passed every step.
+- Reviewer: strengths — no secrets left in the code, solid Docker set-up, every upload hop checked. Two problems introduced were fixed before merge (refusals crashed instead of stopping cleanly; a missing database setting wasn't caught), plus one the fixes caused (local database tools stopped working). Remaining: in Docker every visitor looks like the same address, so "too many attempts" limits are shared (added to B32; Docker stays local-only until then); small tidy-ups (new task B46); notes added to B15 and B16.
+- PR: see the B14 pull request into development
+- Needs the CEO:
+  - Change every password and key that was ever in the code (they stay readable in GitHub's history): the SQL Server `sa` password, the Mongo password, the admin password, and stop using the old signing keys. Everyone will need to sign in again.
+  - On your computer, run the four `dotnet user-secrets set` commands from the README once (database connections, signing key, admin password). EMS won't start locally until you do, and it will name what's missing.
+  - For Docker: copy `docker-compose.env.example` to `.env` and fill in every empty value, then run `start-ems-docker.bat`.
+  - Optional: make "Docker build and smoke test" a required check on GitHub.
+  - Still open: delete the throwaway `probe/*` branches on GitHub and pause the old "EMS daily build" scheduled task.

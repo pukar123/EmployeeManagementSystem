@@ -213,12 +213,13 @@ Acceptance:
 - Unit and integration tests cover lockout, expiry and reset.
 
 ## B14 — Secrets out of the repository; Docker that works with one command
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, docker
 Depends-on: B01
 Sources: C9, C10, C21
 Goal: Remove the committed database password, signing key and default admin password; provide an example settings file and use user secrets or the `.env` file instead. The API refuses to start if the signing key is the example value. Fix the Docker build so it includes every project it needs, use a Docker-specific environment whose seed admin password comes from `.env`, wait for the database to be healthy, keep database ports local-only and put the Mongo admin tool behind an optional profile with a password.
+Done-note: 2026-12-02 feature/b14-secrets-and-docker
 Acceptance:
 - (Reviewer 2026-11-26) Any proxy in front of the API allows request bodies of at least 16 MB; smoke-test a 15 MB document upload through the Next.js rewrites.
 - (Reviewer 2026-11-24) If the container runs as non-root, the image creates and owns the private-files volume folder; document backing up the `ems-private-files` volume; add a logo volume; log a warning at start-up in Production if old public files exist and the move step is off.
@@ -236,6 +237,7 @@ Depends-on: B01
 Sources: C15, C10
 Goal: Upgrade the vulnerable direct frontend packages (Next.js, axios, zod), move build-only tools (shadcn CLI, SVG loader) to development dependencies, turn on Dependabot for npm, NuGet and GitHub Actions, and add a secret scan (Gitleaks) to the workflow.
 Acceptance:
+- (Reviewer 2026-12-02) Pin the Docker base and service images (SQL Server, Mongo, Mongo Express, .NET, Node) to digests.
 - (Reviewer 2026-11-26) Downloads and logo files also send a `Content-Security-Policy: sandbox` header.
 - The production dependency audit shows no critical or high issues in direct packages (any remaining are listed with a reason).
 - Frontend lint, tests and build still pass.
@@ -250,6 +252,7 @@ Depends-on: B14
 Sources: C11, C13, C19, C23, D5, D7
 Goal: Bring the docs in line with the code. Rewrite the top of the README as a clear summary of a personal portfolio project, with a feature list, "run in a few minutes" using the fixed Docker setup, a build-status badge, and a short "design decisions" section that honestly explains trade-offs (including EF Core in the application layer). Align the coding rules, DEV-ORG version line and leave docs; remove Redis from the stack claims; mark retired documents as historical; check and correct the first-password description. Fix the two screens that show raw IDs to show names.
 Acceptance:
+- (Reviewer 2026-12-02) Check the dotnet ef commands in README/CONTRIBUTING against the B14 design-time factories, and bring the stand-alone UM Host docs and settings up to date (it is not used by Docker any more).
 - (Reviewer 2026-11-24) Refresh docs/dev-org/02-system-inventory.md for private storage and the changes since B01.
 - README states it is a personal portfolio project and matches the current single-host design.
 - No document claims Redis is used; DEV-ORG shows net9.0.
@@ -367,12 +370,13 @@ Acceptance:
 - README explains `dotnet tool restore`.
 
 ## B25 — Fix the web-access (CORS) settings so EMS starts outside Development
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, docker
 Depends-on: B03
 Sources: Developer, Tester and Reviewer 2026-11-19 (B03)
 Goal: Program.cs reads the allowed web origins from the wrong setting name (`Cors` as a list) while appsettings and docker-compose use `Cors:AllowedOrigins`. Outside Development no origins are found and the API stops at start-up, so the Production Docker image cannot run, and docker-compose's `EMS_CORS_ORIGIN_*` values are ignored. Read the origins from `Cors:AllowedOrigins` (as the User Management host does), keep the "no origins outside Development = refuse to start" safety rule, and remove the test-only `Cors:0` workaround from the integration test host.
+Done-note: 2026-12-02 feature/b14-secrets-and-docker (folded into B14)
 Acceptance:
 - An integration test starts the API as Production with `Cors:AllowedOrigins` set and it starts; with none set it still refuses to start.
 - docker-compose origin variables are honoured.
@@ -458,6 +462,7 @@ Depends-on: B05
 Sources: Reviewer 2026-11-21 (B05 review)
 Goal: The sign-in rate limits key on the connection address. Behind Docker Desktop, the Next.js proxy or a reverse proxy, every user looks like the same address (or "unknown"), so one attacker could block sign-in for everyone with about 21 requests a minute. Separately, each IPv6 address gets its own bucket, so an attacker with a /64 range can bypass per-address limits. Add trusted forwarded-header handling with known proxies/networks from configuration (never trust forwarded headers by default), group IPv6 addresses by /64 and map IPv4-mapped addresses, and log a warning when the address is unknown. Do with or before B14.
 Acceptance:
+- (Reviewer 2026-12-02) In Docker every request reaches the API through the ems-web container: Next.js rewrites add only x-forwarded-host, so the API sees the web container's address for every user and all per-address limits (including B13's per-(email, address) limit) become one shared bucket; a client-sent X-Forwarded-For also passes straight through the rewrite. Decide how the API learns the real client address behind the web app (ems-web sets it from the socket and drops any client-sent value), trust only the web container, and prove it in the Docker smoke test. Until then the Docker stack stays local-only (127.0.0.1).
 - (Reviewer 2026-12-01) The B13 per-(email, address) sign-in limit and lockout counters key on the real client address once trusted proxies are set, with IPv6 grouped by /64, so many addresses behind one proxy cannot spread failures.
 - With a configured trusted proxy, limits key on the real client address; without one, forwarded headers are ignored.
 - Two IPv6 addresses in the same /64 share a bucket.
@@ -620,3 +625,17 @@ Acceptance:
 - Migration sets a binary collation on NormalizedEmail and keeps it unique; it applies cleanly on SQL Server.
 - A one-off step re-saves existing non-ASCII emails in canonical form; ASCII emails are unchanged.
 - Duplicate checks at registration and admin create/update use the canonical form; tests on SQL Server cover ß/ss and invisible-character spellings.
+
+## B46 — Tidy-ups after the secrets and Docker change
+Status: Todo
+Risk: Medium
+Areas: backend, docker, frontend
+Depends-on: B14
+Sources: Reviewer and Tester 2026-12-02 (B14 review)
+Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
+Acceptance:
+- Test signing keys are refused outside the Testing environment; a Production start with a low-entropy key logs a warning.
+- A settings refusal under Docker does not restart in a tight loop (or the README says what to expect), proven in the smoke test.
+- A unit test covers the same-origin token refresh.
+- The admin-password refusal lists every rule that failed.
+- EMS.Domain no longer references the user-secrets package; dotnet ef still works as documented (CI no-connect step stays green).
