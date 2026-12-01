@@ -223,6 +223,16 @@ public sealed class SecretsAndDockerTests
         });
     }
 
+    // B14 round 3: the design-time factories read EMS.API's user secrets, so their id must match the project's.
+    [Test]
+    public void DesignTimeFactories_UseTheApiUserSecretsId()
+    {
+        var csproj = XDocument.Load(Path.Combine(RepoRoot, "EMS.API", "EMS.API.csproj"));
+        var id = csproj.Descendants("UserSecretsId").Single().Value.Trim();
+
+        Assert.That(EMS.Domain.Database.AppDbContextFactory.ApiUserSecretsId, Is.EqualTo(id));
+    }
+
     [Test]
     public void SecretsExample_PlaceholdersAreRefusedByTheStartupCheck()
     {

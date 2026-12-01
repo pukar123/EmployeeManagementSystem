@@ -79,9 +79,10 @@ jobs:
     # a CI-only test value for this container, not a real credential.
     env:
       MSSQL_SA_PASSWORD: CiOnly-Throwaway-Pw1
-      # B14: the EF tools build EMS.API's host (environment Development) to find the DbContexts, and the API now
-      # refuses to start without a signing key or with the admin seed on and no password. The key is generated per
-      # run (see "Generate a throwaway signing key"); seeding is off because migrations never seed.
+      # B14: the EF tools also try to build EMS.API's host (environment Development) to look for DbContexts. Both
+      # contexts come from design-time factories, so a refusal there is not fatal, but a throwaway key and seeding off
+      # keep the host's refusals out of the way. (No connection string is set: the host still refuses on R5, and EF
+      # carries on with the factories, which is what a developer without user secrets gets.)
       SeedAdmin__Enabled: "false"
       CI_DATABASE: EMS_CI_Migrations
       UM_CI_DATABASE: UM_CI_Migrations
@@ -120,15 +121,14 @@ jobs:
         with:
           dotnet-version: 9.0.x
 
-      # B14 round 2: no committed settings file holds a connection string, and the API refuses to start without
-      # both (R5), so the EF tools' host gets them here, pointing at this job's throwaway SQL Server.
-      - name: Generate a throwaway signing key and the connection strings
+      # B14 round 3: no connection string is set for the job. Both contexts are created by their design-time
+      # factories (AppDbContextFactory in EMS.Domain, UserManagementDesignTimeDbContextFactory in EMS.API), which use
+      # a placeholder when none is configured; the database steps pass --connection, as a developer would.
+      - name: Generate a throwaway signing key
         run: |
           key=$(openssl rand -hex 32)
           echo "::add-mask::$key"
           echo "Jwt__SigningKey=$key" >> "$GITHUB_ENV"
-          echo "ConnectionStrings__DefaultConnection=Server=localhost,1433;Database=$CI_DATABASE;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
-          echo "ConnectionStrings__UserManagementDb=Server=localhost,1433;Database=$UM_CI_DATABASE;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True" >> "$GITHUB_ENV"
 
       # dotnet-ef is pinned to the EF Core version the projects use (9.0.4).
       - name: Install dotnet-ef 9.0.4
@@ -156,6 +156,31 @@ jobs:
             bash ../.github/scripts/log-annotation.sh "EMS.API build failed" "$RUNNER_TEMP/api-build-errors.log"
             exit $status
           fi
+
+      # B14 round 3: design-time commands that need no database work with no connection string configured at all
+      # (no environment variable, no user secrets on the runner), for both contexts.
+      - name: Design-time commands without a connection string
+        run: |
+          set +e
+          failed=0
+          for context in AppDbContext UserManagementDbContext; do
+            if [ "$context" = "AppDbContext" ]; then args="$EF_ARGS"; folder="$GITHUB_WORKSPACE/EMS.Domain/Database/Migrations"; else args="$UM_EF_ARGS"; folder="$GITHUB_WORKSPACE/Pukar.Usermanagement/Pukar.Usermanagement.Domain/Migrations"; fi
+            log="$RUNNER_TEMP/ef-no-connect-$context.log"
+            env -u ConnectionStrings__DefaultConnection -u ConnectionStrings__UserManagementDb -u UM_CONNECTION \
+              dotnet ef migrations list $args --no-connect > "$log" 2>&1
+            status=$?
+            cat "$log"
+            newest=$(grep -h -o '\[Migration("[^"]*")' "$folder"/*.cs | sed -E 's/.*"([^"]*)".*/\1/' | sort | tail -n 1)
+            if [ $status -ne 0 ] || ! grep -q "$newest" "$log"; then
+              bash ../.github/scripts/log-annotation.sh "migrations list --no-connect failed for $context (expected $newest)" "$log" 40
+              failed=1
+            else
+              hint="the placeholder hint was not shown by dotnet ef"
+              grep -q "using a placeholder" "$log" && hint="the factory printed the placeholder hint"
+              echo "::notice title=No connection string ($context)::migrations list --no-connect lists $newest; $hint."
+            fi
+          done
+          exit $failed
 
       - name: Check for pending model changes
         run: |
