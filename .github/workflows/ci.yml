@@ -640,6 +640,9 @@ jobs:
             echo "::error title=Storage folders::The API user cannot write to /app/App_Data/private or /app/wwwroot/attachments/Organization."
             failed=1
           fi
+          if [ $failed -eq 0 ]; then
+            echo "::notice title=Ports, users and storage::Published: ${published//$'\n'/', '}. Mongo Express not running, nothing on 8081. ems-api and ems-web are not root. The API can write its storage folders."
+          fi
           exit $failed
 
       - name: Smoke test through the web app

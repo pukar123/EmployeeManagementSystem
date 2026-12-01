@@ -35,8 +35,20 @@ fail() {
   exit 1
 }
 
+PASSED=()
+
 pass() {
   echo "PASS: $1"
+  PASSED+=("$1")
+}
+
+# One notice per mode with every passed check, so the check run shows what was proved without opening the logs.
+summary() {
+  local message
+  message=$(printf '%s\n' "${PASSED[@]}")
+  message=${message//'%'/'%25'}
+  message=${message//$'\n'/'%0A'}
+  echo "::notice title=Docker smoke ($MODE): ${#PASSED[@]} checks passed::$message"
 }
 
 # http METHOD URL [curl arguments...]: sets STATUS; the body is in $WORK/body.
@@ -277,10 +289,10 @@ tools() {
 }
 
 case "$MODE" in
-  smoke) smoke ;;
-  after-recreate) after_recreate ;;
-  refusals) refusals ;;
-  tools) tools ;;
+  smoke) smoke && summary ;;
+  after-recreate) after_recreate && summary ;;
+  refusals) refusals && summary ;;
+  tools) tools && summary ;;
   *)
     echo "::error title=Docker smoke::Unknown mode '$MODE' (smoke, after-recreate, refusals or tools)."
     exit 1
