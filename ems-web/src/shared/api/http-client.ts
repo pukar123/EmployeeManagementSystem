@@ -96,8 +96,8 @@ function runRefresh(): Promise<RefreshOutcome> {
   if (refreshInFlight) return refreshInFlight;
   const rt = getRefreshToken();
   if (!rt) return Promise.resolve({ accessToken: null });
+  // An empty base means the same origin (Docker: Next.js forwards /api/* to EMS.API), so the path stays relative.
   const base = emsApiBaseUrl.replace(/\/$/, "");
-  if (!base) return Promise.resolve({ accessToken: null });
 
   refreshInFlight = (async (): Promise<RefreshOutcome> => {
     try {

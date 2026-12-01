@@ -6,7 +6,9 @@ namespace EMS.Domain.Database;
 
 /// <summary>
 /// Design-time factory so EF CLI can run with <c>--project EMS.Domain --startup-project EMS.Domain</c>.
-/// Resolves connection string from <c>EMS.API/appsettings.json</c> (sibling folder).
+/// Resolves the connection string from <c>EMS.API/appsettings.json</c> and <c>appsettings.Development.json</c>
+/// (sibling folder), then environment variables (B14), so <c>ConnectionStrings__DefaultConnection</c> wins. The
+/// committed files hold no password; pass <c>--connection</c> or set that variable. User secrets are not read here.
 /// </summary>
 public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
 {
@@ -25,6 +27,7 @@ public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbConte
             .SetBasePath(apiRoot)
             .AddJsonFile("appsettings.json", optional: false)
             .AddJsonFile("appsettings.Development.json", optional: true)
+            .AddEnvironmentVariables()
             .Build();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")

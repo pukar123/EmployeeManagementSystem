@@ -12,11 +12,14 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Public env vars baked into the client bundle at build time (browser-reachable origins)
-ARG NEXT_PUBLIC_EMS_API_BASE_URL=http://localhost:5246
-ARG NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL=http://localhost:5137
+# Fixed at build time (B14). With an empty NEXT_PUBLIC_EMS_API_BASE_URL the browser calls this web app's own origin
+# and Next.js forwards /api/* and /attachments/* to EMS_API_INTERNAL_URL (the API inside the compose network).
+# Setting NEXT_PUBLIC_EMS_API_BASE_URL instead makes the browser call the API directly (no forwarding; the API's
+# CORS settings must then allow the web origin).
+ARG EMS_API_INTERNAL_URL=http://ems-api:8080
+ARG NEXT_PUBLIC_EMS_API_BASE_URL=
+ENV EMS_API_INTERNAL_URL=$EMS_API_INTERNAL_URL
 ENV NEXT_PUBLIC_EMS_API_BASE_URL=$NEXT_PUBLIC_EMS_API_BASE_URL
-ENV NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL=$NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL
 
 RUN npm run build
 

@@ -193,9 +193,8 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
         builder.UseSetting("SeedAdmin:Enabled", "false");
         builder.UseSetting("Smtp:Host", string.Empty);
 
-        // Program.cs reads CORS origins as a plain list directly under "Cors" (Cors:0, Cors:1, ...),
-        // not from Cors:AllowedOrigins, and refuses to start outside Development without one.
-        builder.UseSetting("Cors:0", "http://localhost");
+        // Program.cs reads CORS origins from Cors:AllowedOrigins (B25) and refuses to start outside Development without one.
+        builder.UseSetting("Cors:AllowedOrigins:0", "http://localhost");
 
         // Temporary public and private roots for this host only, so uploads never land in the repository.
         builder.UseSetting(WebHostDefaults.WebRootKey, WebRootPath);
