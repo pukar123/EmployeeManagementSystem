@@ -1,0 +1,115 @@
+# Dependabot version updates for EMS (B15). Every pull request targets `development` and goes through all six CI
+# checks like any other change. Security updates and alerts are turned on in the repository settings, not here.
+#
+# Not covered by Dependabot, updated by hand:
+# - the two mcr.microsoft.com/mssql/server service images in .github/workflows/ci.yml: keep their digest equal to
+#   docker-compose.yml whenever a docker-compose update changes it;
+# - the Gitleaks version and SHA-256 in the "Secret scan" job.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /ems-web
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Australia/Sydney
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(web)"
+    groups:
+      # next and eslint-config-next must move together.
+      next:
+        patterns: ["next", "eslint-config-next"]
+      react:
+        patterns: ["react", "react-dom", "@types/react", "@types/react-dom"]
+      web-minor-and-patch:
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # @types/node follows the Node runtime, which is changed by hand (B22).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: nuget
+    # EmployeeManagementSystem.sln and all its projects.
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Australia/Sydney
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(api)"
+    groups:
+      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 9.
+      dotnet-platform:
+        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*"]
+      identity-model:
+        patterns: ["Microsoft.IdentityModel*", "System.IdentityModel*"]
+      test-tools:
+        patterns: ["NUnit*", "Microsoft.NET.Test.Sdk", "coverlet*", "Moq", "MockQueryable*", "NetArchTest*"]
+      api-minor-and-patch:
+        update-types: [minor, patch]
+        patterns: ["*"]
+    ignore:
+      # Moving to .NET 10 is its own task, not a Dependabot pull request.
+      - dependency-name: "Microsoft.EntityFrameworkCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.AspNetCore*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Extensions*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Australia/Sydney
+    commit-message:
+      prefix: "deps(ci)"
+    groups:
+      actions:
+        patterns: ["*"]
+
+  # Base images are pinned as tag@sha256:digest; Dependabot refreshes the digest when the tag is rebuilt.
+  - package-ecosystem: docker
+    directories: ["/EMS.API", "/ems-web", "/Pukar.Usermanagement/Pukar.Usermanagement.Host"]
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Australia/Sydney
+    commit-message:
+      prefix: "deps(docker)"
+    groups:
+      base-images:
+        patterns: ["*"]
+    ignore:
+      # Runtime majors (.NET 10, Node majors) are deliberate decisions.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: docker-compose
+    directory: /
+    target-branch: development
+    schedule:
+      interval: weekly
+      day: monday
+      time: "07:00"
+      timezone: Australia/Sydney
+    commit-message:
+      prefix: "deps(docker)"
+    groups:
+      service-images:
+        patterns: ["*"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]

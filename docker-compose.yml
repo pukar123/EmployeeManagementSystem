@@ -17,7 +17,8 @@
 
 services:
   sqlserver:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
+    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
     container_name: ems-sqlserver-dev
     environment:
       ACCEPT_EULA: "Y"
@@ -38,7 +39,8 @@ services:
       start_period: 30s
 
   mongodb:
-    image: mongo:7.0
+    # mongo:7.0, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
+    image: mongo:7.0@sha256:41e8195b2791692695e1dc9bd21cd51d0a3af05fff8ace9304a5c1acf94f1ae1
     container_name: ems-mongodb-dev
     environment:
       MONGO_INITDB_ROOT_USERNAME: admin
@@ -59,7 +61,8 @@ services:
 
   # Only with `docker compose --profile tools up -d`. Basic authentication is always on.
   mongo-express:
-    image: mongo-express:1.0.2
+    # mongo-express:1.0.2, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
+    image: mongo-express:1.0.2@sha256:1b23d7976f0210dbec74045c209e52fbb26d29b2e873d6c6fa3d3f0ae32c2a64
     container_name: ems-mongo-express
     profiles: ["tools"]
     restart: unless-stopped

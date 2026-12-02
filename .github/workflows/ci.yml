@@ -2,6 +2,10 @@
 # Builds and tests the .NET backend and the ems-web frontend on every push and
 # pull request. Every failure is written as an annotation on the check run so it
 # can be read without opening the raw logs.
+#
+# B15: every action is pinned to a full commit SHA (version in the comment) and every container image to a digest
+# (tag kept in the reference). Dependabot (.github/dependabot.yml) proposes updates for actions; the two
+# mssql/server service images below are not updated by Dependabot and are kept equal to docker-compose.yml by hand.
 
 name: CI
 
@@ -29,12 +33,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Check out code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       # setup-dotnet also registers the .NET problem matcher, which turns
       # compiler errors in the build output into file/line annotations.
       - name: Set up .NET 9
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 9.0.x
 
@@ -64,7 +68,7 @@ jobs:
 
       - name: Upload test results
         if: ${{ always() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: dotnet-test-results
           path: TestResults/**/*.trx
@@ -101,7 +105,8 @@ jobs:
         --no-build
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); keep equal to docker-compose.yml by hand.
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
         env:
           ACCEPT_EULA: Y
           MSSQL_SA_PASSWORD: CiOnly-Throwaway-Pw1
@@ -114,10 +119,10 @@ jobs:
         working-directory: EMS.API
     steps:
       - name: Check out code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up .NET 9
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 9.0.x
 
@@ -402,7 +407,8 @@ jobs:
       MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); keep equal to docker-compose.yml by hand.
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
         env:
           ACCEPT_EULA: Y
           MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
@@ -410,10 +416,10 @@ jobs:
           - 1433:1433
     steps:
       - name: Check out code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up .NET 9
-        uses: actions/setup-dotnet@v5
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
           dotnet-version: 9.0.x
 
@@ -488,7 +494,7 @@ jobs:
 
       - name: Upload test results
         if: ${{ always() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: dotnet-test-results-sqlserver
           path: TestResults-SqlServer/**/*.trx
@@ -504,10 +510,10 @@ jobs:
         working-directory: ems-web
     steps:
       - name: Check out code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
       - name: Set up Node 20
-        uses: actions/setup-node@v5
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 20
           cache: npm
@@ -516,6 +522,20 @@ jobs:
       - name: Install dependencies
         id: install
         run: npm ci
+
+      # B15: no high or critical advisory in a production dependency (development tools are not shipped).
+      - name: Audit production dependencies
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          set +e
+          npm audit --omit=dev --audit-level=high > "$RUNNER_TEMP/npm-audit.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/npm-audit.log"
+          if [ $status -ne 0 ]; then
+            bash ../.github/scripts/log-annotation.sh "npm audit --omit=dev found a high or critical advisory" "$RUNNER_TEMP/npm-audit.log" 40
+            exit $status
+          fi
+          echo "::notice title=Production dependency audit::$(tail -n 1 "$RUNNER_TEMP/npm-audit.log")"
 
       # Lint, test and build each run even if an earlier one failed, so every
       # problem is reported in a single run.
@@ -553,7 +573,12 @@ jobs:
     # and checks it end to end through the web app. Every failure is written as an annotation.
     steps:
       - name: Check out code
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+
+      # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
+      # to a commit SHA.
+      - name: Check images and actions are pinned
+        run: bash .github/scripts/check-pins.sh
 
       - name: Generate a throwaway .env
         run: |
@@ -733,7 +758,7 @@ jobs:
 
       - name: Upload container logs
         if: ${{ always() }}
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: docker-logs
           path: ${{ runner.temp }}/docker-logs.txt
@@ -743,3 +768,232 @@ jobs:
       - name: Remove the stack
         if: ${{ always() }}
         run: docker compose --profile tools down -v --remove-orphans || true
+
+  secret-scan:
+    name: Secret scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    # B15: Gitleaks (CLI, MIT licence, no licence key and no third-party action) scans the whole history reachable
+    # from the checked-out commit (for a pull request, the merge commit). Findings from before B14 that B14 removed
+    # from the files are listed by fingerprint in .gitleaksignore; nothing newer may be listed (guard step).
+    # Gitleaks is not updated by Dependabot: change the version and the SHA-256 below together, by hand.
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      # The B14 merge. Every fingerprint in .gitleaksignore must name a commit that is an ancestor of this one.
+      CUTOFF_COMMIT: 76fa79c29e2d2de2170f67187dd24c37494d690f
+    steps:
+      # No token is left in .git/config while the downloaded scanner runs.
+      - name: Check out code (full history)
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install Gitleaks (checksum checked)
+        run: |
+          set +e
+          archive="gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          curl -sSfL -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/$archive" 2> "$RUNNER_TEMP/gitleaks-download.log"
+          if [ $? -ne 0 ]; then
+            bash .github/scripts/log-annotation.sh "Gitleaks download failed" "$RUNNER_TEMP/gitleaks-download.log"
+            exit 1
+          fi
+          actual=$(sha256sum "$RUNNER_TEMP/$archive" | cut -d' ' -f1)
+          if [ "$actual" != "$GITLEAKS_SHA256" ]; then
+            echo "::error title=Gitleaks checksum does not match::Expected $GITLEAKS_SHA256, got $actual. Nothing was run."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/gitleaks-bin"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/gitleaks-bin" gitleaks
+          echo "$RUNNER_TEMP/gitleaks-bin" >> "$GITHUB_PATH"
+          echo "::notice title=Gitleaks::$("$RUNNER_TEMP/gitleaks-bin/gitleaks" version) installed, SHA-256 $actual checked."
+
+      # AC11: a fingerprint can only hide a finding from before the B14 merge. Listing a newer commit fails here.
+      - name: Ignore list holds only findings from before B14
+        run: |
+          failed=0
+          count=0
+          if ! git cat-file -e "$CUTOFF_COMMIT^{commit}" 2> /dev/null; then
+            echo "::error title=Secret scan guard::The cut-off commit $CUTOFF_COMMIT is not in the checked-out history."
+            exit 1
+          fi
+          while IFS= read -r entry || [ -n "$entry" ]; do
+            entry="${entry%$'\r'}"
+            case "$entry" in ''|'#'*) continue ;; esac
+            count=$((count + 1))
+            commit="${entry%%:*}"
+            if ! [[ "$commit" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error file=.gitleaksignore,title=Secret scan guard::Entry $count does not start with a full commit SHA: $entry"
+              failed=1
+            elif ! git cat-file -e "$commit^{commit}" 2> /dev/null; then
+              echo "::error file=.gitleaksignore,title=Secret scan guard::Entry $count names commit $commit, which is not in this history."
+              failed=1
+            elif ! git merge-base --is-ancestor "$commit" "$CUTOFF_COMMIT"; then
+              echo "::error file=.gitleaksignore,title=Secret scan guard::Entry $count names commit $commit, which is not before the B14 merge ($CUTOFF_COMMIT). New findings must be fixed, not ignored."
+              failed=1
+            fi
+          done < .gitleaksignore
+          if [ $failed -eq 0 ]; then
+            echo "::notice title=Secret scan guard::$count ignore entries, each from a commit before the B14 merge $CUTOFF_COMMIT."
+          fi
+          exit $failed
+
+      # AC11: the scanner and this configuration really detect a leak. One value of each kind is generated at run time
+      # in a throwaway repository under $RUNNER_TEMP (a GitHub token shape, and the three EMS rules in an
+      # appsettings.json), next to placeholders the EMS rules must not report. Nothing is pushed; values are masked.
+      - name: Self-test detects generated secrets
+        run: |
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
+          random() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$1"; }
+          repo="$RUNNER_TEMP/gitleaks-self-test"
+          rm -rf "$repo"
+          mkdir -p "$repo"
+          token="ghp_$(random 36)"
+          sql_password="Sq1$(random 21)"
+          signing_key="$(random 48)"
+          admin_password="Ad1$(random 17)"
+          for value in "$token" "$sql_password" "$signing_key" "$admin_password"; do echo "::add-mask::$value"; done
+          git -C "$repo" init -q
+          printf 'github_token = "%s"\n' "$token" > "$repo/settings.txt"
+          {
+            echo '{'
+            echo "  \"ConnectionStrings\": { \"DefaultConnection\": \"Server=db;Database=ems;User Id=sa;Password=$sql_password;TrustServerCertificate=True\" },"
+            echo "  \"Jwt\": { \"SigningKey\": \"$signing_key\" },"
+            echo "  \"SeedAdmin\": { \"Email\": \"admin@localhost\", \"Password\": \"$admin_password\" },"
+            echo '  "Placeholders": {'
+            echo '    "A": "Server=db;Database=ems;User Id=sa;Password=change-me-sql;TrustServerCertificate=True",'
+            echo '    "B": "Server=db;Database=ems;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True",'
+            echo '    "SigningKey": "<a random value of at least 32 characters>",'
+            echo '    "Password": "change-me-admin"'
+            echo '  }'
+            echo '}'
+          } > "$repo/appsettings.json"
+          git -C "$repo" add settings.txt appsettings.json
+          git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m "self-test"
+          bash .github/scripts/gitleaks-scan.sh "$repo" "$GITHUB_WORKSPACE/.gitleaks.toml" "" \
+            "$RUNNER_TEMP/self-test.json" "$RUNNER_TEMP/self-test.log"
+          status=$?
+          rm -rf "$repo"
+          if [ $status -ne 1 ]; then
+            bash .github/scripts/log-annotation.sh "Secret scan self-test: expected findings (exit 1), got exit $status" "$RUNNER_TEMP/self-test.log"
+            exit 1
+          fi
+          failed=0
+          summary=""
+          for rule in github-pat:1+ ems-connection-string-password:1 ems-jwt-signing-key:1 ems-seed-admin-password:1; do
+            id="${rule%%:*}"
+            want="${rule##*:}"
+            got=$(jq --arg id "$id" '[.[] | select(.RuleID == $id)] | length' "$RUNNER_TEMP/self-test.json")
+            if { [ "$want" = "1+" ] && [ "$got" -ge 1 ]; } || [ "$got" = "$want" ]; then
+              summary="$summary, $id x$got"
+            else
+              echo "::error title=Secret scan self-test::Rule $id found $got (expected $want). A planted value was missed, or a placeholder was reported."
+              failed=1
+            fi
+          done
+          if grep -qF -e "$token" -e "$sql_password" -e "$signing_key" -e "$admin_password" "$RUNNER_TEMP/self-test.json" "$RUNNER_TEMP/self-test.log"; then
+            echo "::error title=Secret scan self-test::The report or log contains a generated value; --redact did not work."
+            failed=1
+          fi
+          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (detection)::Every generated value was detected and redacted (${summary#, }); placeholders were not reported."
+          exit $failed
+
+      # Tester F1: the scan must fail, not pass, when git cannot read part of the history. Two broken throwaway
+      # repositories: one with a missing parent commit, one with a missing file object.
+      - name: Self-test fails when git cannot read the history
+        run: |
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
+          make_repo() {
+            local repo="$1"
+            rm -rf "$repo"
+            mkdir -p "$repo"
+            git -C "$repo" init -q
+            echo one > "$repo/a.txt"
+            git -C "$repo" add a.txt
+            git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m one
+            echo two > "$repo/b.txt"
+            git -C "$repo" add b.txt
+            git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m two
+          }
+          remove_object() {
+            local repo="$1" sha="$2"
+            rm -f "$repo/.git/objects/${sha:0:2}/${sha:2}"
+          }
+          failed=0
+          results=""
+          expect_error() {
+            local name="$1" repo="$2"
+            shift 2
+            env "$@" bash .github/scripts/gitleaks-scan.sh "$repo" "$GITHUB_WORKSPACE/.gitleaks.toml" "" \
+              "$RUNNER_TEMP/broken.json" "$RUNNER_TEMP/broken.log" > "$RUNNER_TEMP/broken.out" 2>&1
+            local status=$?
+            if [ $status -eq 2 ]; then
+              results="$results%0A$name: exit 2 ($(grep -o 'title=Secret scan could not run::[^%]*' "$RUNNER_TEMP/broken.out" | head -n 1 | cut -d: -f3- | cut -c 1-120))"
+            else
+              echo "::error title=Secret scan self-test (broken history)::$name: expected exit 2, got $status. The scan would pass without reading the whole history."
+              failed=1
+            fi
+          }
+          missing_parent="$RUNNER_TEMP/broken-parent"
+          make_repo "$missing_parent"
+          remove_object "$missing_parent" "$(git -C "$missing_parent" rev-parse HEAD~1)"
+          expect_error "missing parent commit" "$missing_parent"
+          # Without the git checks, Gitleaks' own ERR line must still fail the scan.
+          expect_error "missing parent commit, Gitleaks ERR check only" "$missing_parent" GITLEAKS_SCAN_SKIP_GIT_CHECKS=1
+          missing_blob="$RUNNER_TEMP/broken-blob"
+          make_repo "$missing_blob"
+          remove_object "$missing_blob" "$(git -C "$missing_blob" rev-parse HEAD~1:a.txt)"
+          expect_error "missing file object" "$missing_blob"
+          rm -rf "$missing_parent" "$missing_blob"
+          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (broken history)::The scan fails when git cannot read the history:$results"
+          exit $failed
+
+      - name: Scan the full history
+        id: scan
+        run: |
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
+          # Only commits reachable from HEAD (gitleaks otherwise reads every fetched branch with --all).
+          bash .github/scripts/gitleaks-scan.sh . .gitleaks.toml .gitleaksignore "$RUNNER_TEMP/gitleaks.json" \
+            "$RUNNER_TEMP/gitleaks.log" > "$RUNNER_TEMP/scan.out"
+          status=$?
+          cat "$RUNNER_TEMP/scan.out"
+          tail -n 5 "$RUNNER_TEMP/gitleaks.log" 2> /dev/null || true
+          if [ $status -eq 0 ]; then
+            commits=$(grep -o 'commits=[0-9]*' "$RUNNER_TEMP/scan.out" | cut -d= -f2)
+            echo "::notice title=Secret scan::No new findings in $commits commits (history reachable from $(git rev-parse --short HEAD))."
+            exit 0
+          fi
+          if [ $status -ne 1 ]; then
+            # gitleaks-scan.sh has already written the ::error annotation.
+            exit 1
+          fi
+          total=$(jq 'length' "$RUNNER_TEMP/gitleaks.json")
+          # One line per finding (no secret values: the report is redacted, and only these fields are printed).
+          # Up to 25 findings per annotation, so every finding fits in the annotation limit.
+          jq -r '.[] | "\(.Fingerprint) | \(.Date[0:10]) | rule \(.RuleID)"' "$RUNNER_TEMP/gitleaks.json" | sort > "$RUNNER_TEMP/findings.txt"
+          split -l 25 -d "$RUNNER_TEMP/findings.txt" "$RUNNER_TEMP/findings-part-"
+          part=0
+          for chunk in "$RUNNER_TEMP"/findings-part-*; do
+            part=$((part + 1))
+            message=$(cat "$chunk")
+            message=${message//'%'/'%25'}
+            message=${message//$'\n'/'%0A'}
+            echo "::error title=Secret scan: $total findings not in .gitleaksignore (part $part)::$message"
+          done
+          exit 1
+
+      - name: Upload the redacted report
+        if: ${{ failure() && steps.scan.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: gitleaks-report
+          path: ${{ runner.temp }}/gitleaks.json
+          retention-days: 7
+          if-no-files-found: ignore

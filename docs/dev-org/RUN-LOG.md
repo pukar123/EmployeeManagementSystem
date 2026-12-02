@@ -219,3 +219,21 @@
   - For Docker: copy `docker-compose.env.example` to `.env` and fill in every empty value, then run `start-ems-docker.bat`.
   - Optional: make "Docker build and smoke test" a required check on GitHub.
   - Still open: delete the throwaway `probe/*` branches on GitHub and pause the old "EMS daily build" scheduled task.
+
+## 2026-12-03 — B15 Frontend security upgrades and automatic scanning
+- Outcome: Done (2 build rounds)
+- What changed:
+  - The website's packages (Next.js, axios, zod and others) are upgraded: known security problems in what ships went from 31 (3 critical, 17 high) to none. Build-only tools moved out of the shipped app. Three problems remain in the test runner only, which doesn't ship; they go with the Node upgrade (B22).
+  - New sixth automatic check, "Secret scan": it blocks any new password or key from being added to the code, including EMS's own kinds (database passwords, the sign-in key, the admin password). The old leaked values are marked as known without writing them down again, and the scan fails rather than quietly passing if something breaks.
+  - GitHub will suggest dependency updates weekly (website packages, .NET packages, GitHub tools and Docker images), aimed at the development branch.
+  - Docker images and GitHub tools are locked to exact versions, so a tampered update can't slip in, and a check keeps them locked.
+  - Downloaded documents, exports and logos carry a protective header, so a harmful file disguised as a document can't run scripts when opened.
+- Risk: Medium (auto-approved)
+- Tests: all six GitHub checks green: 1090 .NET tests, 23 real SQL Server tests, 102 frontend tests, migrations, Docker smoke test (which also confirms the new download header) and the secret scan with its self-tests.
+- Reviewer: strengths — correct upgrades, careful supply-chain locking, downloads protected without breaking them. One problem introduced (the scan didn't recognise EMS's kind of secrets) was fixed before merge. Remaining: the website's Docker image still runs on Node 20, which no longer gets security updates (B22 raised to Medium, suggested next); small scan and pin tidy-ups added to B46.
+- PR: see the B15 pull request into development
+- Needs the CEO:
+  - Change the old passwords and keys listed after B14, if not done yet (the scan now recognises their kind, but not those exact old values once rotated away).
+  - On GitHub: turn on Dependabot alerts (Settings → Code security), and optionally make "Secret scan" and "Docker build and smoke test" required checks.
+  - Consider moving B22 (Node upgrade) to next in the roadmap.
+  - Still open: delete the throwaway probe/* branches and pause the old "EMS daily build" scheduled task.
