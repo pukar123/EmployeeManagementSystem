@@ -847,7 +847,8 @@ jobs:
       # appsettings.json), next to placeholders the EMS rules must not report. Nothing is pushed; values are masked.
       - name: Self-test detects generated secrets
         run: |
-          set -uo pipefail
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
           random() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$1"; }
           repo="$RUNNER_TEMP/gitleaks-self-test"
           rm -rf "$repo"
@@ -906,7 +907,8 @@ jobs:
       # repositories: one with a missing parent commit, one with a missing file object.
       - name: Self-test fails when git cannot read the history
         run: |
-          set -uo pipefail
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
           make_repo() {
             local repo="$1"
             rm -rf "$repo"
@@ -955,7 +957,8 @@ jobs:
       - name: Scan the full history
         id: scan
         run: |
-          set -uo pipefail
+          # Actions runs bash with -e; this step checks exit codes itself.
+          set +e -uo pipefail
           # Only commits reachable from HEAD (gitleaks otherwise reads every fetched branch with --all).
           bash .github/scripts/gitleaks-scan.sh . .gitleaks.toml .gitleaksignore "$RUNNER_TEMP/gitleaks.json" \
             "$RUNNER_TEMP/gitleaks.log" > "$RUNNER_TEMP/scan.out"
