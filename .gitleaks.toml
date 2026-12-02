@@ -1,5 +1,6 @@
 # Gitleaks configuration for EMS (B15). The "Secret scan" CI job uses it with the Gitleaks CLI.
-# The default Gitleaks rules apply. Any allowlist added here must be narrow (an exact value and its path) with a
+# The default Gitleaks rules apply, plus three EMS rules (below) for the kind of value B14 took out of the settings:
+# a connection-string password, the JWT signing key and the seed admin password. Any allowlist added here must be narrow (an exact value and its path) with a
 # comment saying why the value is not a secret. Never allowlist whole paths or rules for production code or settings
 # files (appsettings*.json, docker-compose*, .env*).
 
@@ -21,5 +22,46 @@ regexes = ['''^Short-Key-20-chars-x$''']
 description = "StartupSettingsCheckTests: the GoodKey constant is a test-only signing key for the start-up settings unit tests (no host, never used outside the test)"
 condition = "AND"
 paths = ['''^EMS\.API\.IntegrationTests/Startup/StartupSettingsCheckTests\.cs$''']
-regexTarget = "line"
-regexes = ['''private const string GoodKey = "[^"]{32,64}";''']
+regexes = ['''^Q3v9Zt7Lk2Wm8Rp4Xn6Bc1Hy5Jd0Fs3Gq7Te2Ua9$''']
+
+# ---- EMS rules (B15 round 2) ----
+# Scope: settings, compose, env, Dockerfile, workflow and Windows script files, where these values were (or could be)
+# written by hand. Values that are only a placeholder or a variable are allowed: change-me, <...>, ${VAR}, $var,
+# ${{ ... }} (GitHub expressions) and %VAR% (batch). Empty values never match (a value needs 6+ characters).
+# Findings in commits before the B14 merge are listed by fingerprint in .gitleaksignore.
+
+[[rules]]
+id = "ems-connection-string-password"
+description = "EMS: a password written in a connection string (Password=... or Pwd=...)"
+regex = '''(?i)(?:^|[;"'\s])(?:password|pwd)\s*=\s*([^;"'\s]{6,})'''
+secretGroup = 1
+keywords = ["password", "pwd"]
+path = '''(?i)(?:^|/)(?:appsettings[^/]*\.json|docker-compose[^/]*\.ya?ml|[^/]*\.env[^/]*|Dockerfile[^/]*|\.github/workflows/[^/]+\.ya?ml|[^/]*\.(?:bat|ps1))$'''
+
+[[rules.allowlists]]
+description = "Placeholders and variables, not values"
+regexes = ['''^\$''', '''^%[A-Za-z_][A-Za-z0-9_]*%''', '''^<''', '''(?i)change[-_]?me''']
+
+[[rules]]
+id = "ems-jwt-signing-key"
+description = "EMS: a JWT signing key value (Jwt:SigningKey, Jwt__SigningKey, JWT_SIGNING_KEY or a \"SigningKey\" setting)"
+regex = '''(?i)(?:"SigningKey"\s*:\s*"|Jwt(?::|__)SigningKey["']?\s*[=:]\s*["']?|JWT_SIGNING_KEY["']?\s*[=:]\s*["']?)([^"'\s;,}]{6,})'''
+secretGroup = 1
+keywords = ["signingkey", "signing_key"]
+path = '''(?i)(?:^|/)(?:appsettings[^/]*\.json|docker-compose[^/]*\.ya?ml|[^/]*\.env[^/]*|Dockerfile[^/]*|\.github/workflows/[^/]+\.ya?ml|[^/]*\.(?:bat|ps1))$'''
+
+[[rules.allowlists]]
+description = "Placeholders and variables, not values"
+regexes = ['''^\$''', '''^%[A-Za-z_][A-Za-z0-9_]*%''', '''^<''', '''(?i)change[-_]?me''']
+
+[[rules]]
+id = "ems-seed-admin-password"
+description = "EMS: the seed admin password (SeedAdmin:Password, SeedAdmin__Password, SEED_ADMIN_PASSWORD or a \"Password\" setting)"
+regex = '''(?i)(?:"Password"\s*:\s*"|SeedAdmin(?::|__)Password["']?\s*[=:]\s*["']?|SEED_ADMIN_PASSWORD["']?\s*[=:]\s*["']?)([^"'\s;,}]{6,})'''
+secretGroup = 1
+keywords = ["password"]
+path = '''(?i)(?:^|/)(?:appsettings[^/]*\.json|docker-compose[^/]*\.ya?ml|[^/]*\.env[^/]*|Dockerfile[^/]*|\.github/workflows/[^/]+\.ya?ml|[^/]*\.(?:bat|ps1))$'''
+
+[[rules.allowlists]]
+description = "Placeholders and variables, not values"
+regexes = ['''^\$''', '''^%[A-Za-z_][A-Za-z0-9_]*%''', '''^<''', '''(?i)change[-_]?me''']

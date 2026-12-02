@@ -785,10 +785,12 @@ jobs:
       # The B14 merge. Every fingerprint in .gitleaksignore must name a commit that is an ancestor of this one.
       CUTOFF_COMMIT: 76fa79c29e2d2de2170f67187dd24c37494d690f
     steps:
+      # No token is left in .git/config while the downloaded scanner runs.
       - name: Check out code (full history)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install Gitleaks (checksum checked)
         run: |
@@ -840,52 +842,133 @@ jobs:
           fi
           exit $failed
 
-      # AC11: the scanner and this configuration really detect a leak. A GitHub token shape is generated at run time
-      # in a throwaway repository under $RUNNER_TEMP; nothing is pushed and the value is masked.
-      - name: Self-test detects a generated secret
+      # AC11: the scanner and this configuration really detect a leak. One value of each kind is generated at run time
+      # in a throwaway repository under $RUNNER_TEMP (a GitHub token shape, and the three EMS rules in an
+      # appsettings.json), next to placeholders the EMS rules must not report. Nothing is pushed; values are masked.
+      - name: Self-test detects generated secrets
         run: |
-          set +e
+          set -uo pipefail
+          random() { LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c "$1"; }
           repo="$RUNNER_TEMP/gitleaks-self-test"
           rm -rf "$repo"
           mkdir -p "$repo"
-          token="ghp_$(LC_ALL=C tr -dc 'A-Za-z0-9' < /dev/urandom | head -c 36)"
-          echo "::add-mask::$token"
+          token="ghp_$(random 36)"
+          sql_password="Sq1$(random 21)"
+          signing_key="$(random 48)"
+          admin_password="Ad1$(random 17)"
+          for value in "$token" "$sql_password" "$signing_key" "$admin_password"; do echo "::add-mask::$value"; done
           git -C "$repo" init -q
           printf 'github_token = "%s"\n' "$token" > "$repo/settings.txt"
-          git -C "$repo" add settings.txt
+          {
+            echo '{'
+            echo "  \"ConnectionStrings\": { \"DefaultConnection\": \"Server=db;Database=ems;User Id=sa;Password=$sql_password;TrustServerCertificate=True\" },"
+            echo "  \"Jwt\": { \"SigningKey\": \"$signing_key\" },"
+            echo "  \"SeedAdmin\": { \"Email\": \"admin@localhost\", \"Password\": \"$admin_password\" },"
+            echo '  "Placeholders": {'
+            echo '    "A": "Server=db;Database=ems;User Id=sa;Password=change-me-sql;TrustServerCertificate=True",'
+            echo '    "B": "Server=db;Database=ems;User Id=sa;Password=${SQL_SA_PASSWORD};TrustServerCertificate=True",'
+            echo '    "SigningKey": "<a random value of at least 32 characters>",'
+            echo '    "Password": "change-me-admin"'
+            echo '  }'
+            echo '}'
+          } > "$repo/appsettings.json"
+          git -C "$repo" add settings.txt appsettings.json
           git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m "self-test"
-          gitleaks git "$repo" --config "$GITHUB_WORKSPACE/.gitleaks.toml" --redact=100 --no-banner \
-            --exit-code 1 --report-format json --report-path "$RUNNER_TEMP/self-test.json" > "$RUNNER_TEMP/self-test.log" 2>&1
+          bash .github/scripts/gitleaks-scan.sh "$repo" "$GITHUB_WORKSPACE/.gitleaks.toml" "" \
+            "$RUNNER_TEMP/self-test.json" "$RUNNER_TEMP/self-test.log"
           status=$?
-          found=$(jq 'length' "$RUNNER_TEMP/self-test.json" 2> /dev/null || echo 0)
-          rules=$(jq -r '[.[].RuleID] | unique | join(", ")' "$RUNNER_TEMP/self-test.json" 2> /dev/null)
           rm -rf "$repo"
-          if [ $status -ne 1 ] || [ "$found" -lt 1 ]; then
-            bash .github/scripts/log-annotation.sh "Secret scan self-test: the generated secret was not detected (exit $status, $found findings)" "$RUNNER_TEMP/self-test.log"
+          if [ $status -ne 1 ]; then
+            bash .github/scripts/log-annotation.sh "Secret scan self-test: expected findings (exit 1), got exit $status" "$RUNNER_TEMP/self-test.log"
             exit 1
           fi
-          if grep -qF -- "$token" "$RUNNER_TEMP/self-test.json" "$RUNNER_TEMP/self-test.log"; then
-            echo "::error title=Secret scan self-test::The report or log contains the generated value; --redact did not work."
-            exit 1
+          failed=0
+          summary=""
+          for rule in github-pat:1+ ems-connection-string-password:1 ems-jwt-signing-key:1 ems-seed-admin-password:1; do
+            id="${rule%%:*}"
+            want="${rule##*:}"
+            got=$(jq --arg id "$id" '[.[] | select(.RuleID == $id)] | length' "$RUNNER_TEMP/self-test.json")
+            if { [ "$want" = "1+" ] && [ "$got" -ge 1 ]; } || [ "$got" = "$want" ]; then
+              summary="$summary $id=$got"
+            else
+              echo "::error title=Secret scan self-test::Rule $id found $got (expected $want). A planted value was missed, or a placeholder was reported."
+              failed=1
+            fi
+          done
+          if grep -qF -e "$token" -e "$sql_password" -e "$signing_key" -e "$admin_password" "$RUNNER_TEMP/self-test.json" "$RUNNER_TEMP/self-test.log"; then
+            echo "::error title=Secret scan self-test::The report or log contains a generated value; --redact did not work."
+            failed=1
           fi
-          echo "::notice title=Secret scan self-test::The generated secret was detected (exit code $status, rule $rules) and redacted."
+          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (detection)::Every generated value was detected and redacted (${summary# }); placeholders were not reported."
+          exit $failed
+
+      # Tester F1: the scan must fail, not pass, when git cannot read part of the history. Two broken throwaway
+      # repositories: one with a missing parent commit, one with a missing file object.
+      - name: Self-test fails when git cannot read the history
+        run: |
+          set -uo pipefail
+          make_repo() {
+            local repo="$1"
+            rm -rf "$repo"
+            mkdir -p "$repo"
+            git -C "$repo" init -q
+            echo one > "$repo/a.txt"
+            git -C "$repo" add a.txt
+            git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m one
+            echo two > "$repo/b.txt"
+            git -C "$repo" add b.txt
+            git -C "$repo" -c user.name=ci -c user.email=ci@example.invalid commit -q -m two
+          }
+          remove_object() {
+            local repo="$1" sha="$2"
+            rm -f "$repo/.git/objects/${sha:0:2}/${sha:2}"
+          }
+          failed=0
+          results=""
+          expect_error() {
+            local name="$1" repo="$2"
+            shift 2
+            env "$@" bash .github/scripts/gitleaks-scan.sh "$repo" "$GITHUB_WORKSPACE/.gitleaks.toml" "" \
+              "$RUNNER_TEMP/broken.json" "$RUNNER_TEMP/broken.log" > "$RUNNER_TEMP/broken.out" 2>&1
+            local status=$?
+            if [ $status -eq 2 ]; then
+              results="$results%0A$name: exit 2 ($(grep -o 'title=Secret scan could not run::[^%]*' "$RUNNER_TEMP/broken.out" | head -n 1 | cut -d: -f3- | cut -c 1-120))"
+            else
+              echo "::error title=Secret scan self-test (broken history)::$name: expected exit 2, got $status. The scan would pass without reading the whole history."
+              failed=1
+            fi
+          }
+          missing_parent="$RUNNER_TEMP/broken-parent"
+          make_repo "$missing_parent"
+          remove_object "$missing_parent" "$(git -C "$missing_parent" rev-parse HEAD~1)"
+          expect_error "missing parent commit" "$missing_parent"
+          # Without the git checks, Gitleaks' own ERR line must still fail the scan.
+          expect_error "missing parent commit, Gitleaks ERR check only" "$missing_parent" GITLEAKS_SCAN_SKIP_GIT_CHECKS=1
+          missing_blob="$RUNNER_TEMP/broken-blob"
+          make_repo "$missing_blob"
+          remove_object "$missing_blob" "$(git -C "$missing_blob" rev-parse HEAD~1:a.txt)"
+          expect_error "missing file object" "$missing_blob"
+          rm -rf "$missing_parent" "$missing_blob"
+          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (broken history)::The scan fails when git cannot read the history:$results"
+          exit $failed
 
       - name: Scan the full history
         id: scan
         run: |
-          set +e
-          commits=$(git rev-list --count HEAD)
-          gitleaks git . --log-opts="--full-history HEAD" --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact=100 --no-banner --verbose \
-            --exit-code 1 --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" > "$RUNNER_TEMP/gitleaks.log" 2>&1
+          set -uo pipefail
+          # Only commits reachable from HEAD (gitleaks otherwise reads every fetched branch with --all).
+          bash .github/scripts/gitleaks-scan.sh . .gitleaks.toml .gitleaksignore "$RUNNER_TEMP/gitleaks.json" \
+            "$RUNNER_TEMP/gitleaks.log" > "$RUNNER_TEMP/scan.out"
           status=$?
-          # --log-opts: only commits reachable from HEAD (gitleaks otherwise reads every fetched branch with --all).
-          tail -n 5 "$RUNNER_TEMP/gitleaks.log"
+          cat "$RUNNER_TEMP/scan.out"
+          tail -n 5 "$RUNNER_TEMP/gitleaks.log" 2> /dev/null || true
           if [ $status -eq 0 ]; then
+            commits=$(grep -o 'commits=[0-9]*' "$RUNNER_TEMP/scan.out" | cut -d= -f2)
             echo "::notice title=Secret scan::No new findings in $commits commits (history reachable from $(git rev-parse --short HEAD))."
             exit 0
           fi
-          if ! jq -e 'type == "array"' "$RUNNER_TEMP/gitleaks.json" > /dev/null 2>&1; then
-            bash .github/scripts/log-annotation.sh "Gitleaks failed (exit $status) without a report" "$RUNNER_TEMP/gitleaks.log"
+          if [ $status -ne 1 ]; then
+            # gitleaks-scan.sh has already written the ::error annotation.
             exit 1
           fi
           total=$(jq 'length' "$RUNNER_TEMP/gitleaks.json")

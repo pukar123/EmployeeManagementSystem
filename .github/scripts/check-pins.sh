@@ -98,7 +98,7 @@ if [ $failed -eq 0 ]; then
   message=$(printf '%s\n' "${pinned[@]}")
   message=${message//'%'/'%25'}
   message=${message//$'\n'/'%0A'}
-  echo "::notice title=Pinned: ${#pinned[@]} images by digest, $actions actions by SHA::$message"
+  echo "::notice title=Pinned: ${#pinned[@]} images by digest and $actions actions by SHA::$message"
 fi
 
 exit $failed
