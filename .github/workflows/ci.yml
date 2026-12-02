@@ -890,7 +890,7 @@ jobs:
             want="${rule##*:}"
             got=$(jq --arg id "$id" '[.[] | select(.RuleID == $id)] | length' "$RUNNER_TEMP/self-test.json")
             if { [ "$want" = "1+" ] && [ "$got" -ge 1 ]; } || [ "$got" = "$want" ]; then
-              summary="$summary $id=$got"
+              summary="$summary, $id x$got"
             else
               echo "::error title=Secret scan self-test::Rule $id found $got (expected $want). A planted value was missed, or a placeholder was reported."
               failed=1
@@ -900,7 +900,7 @@ jobs:
             echo "::error title=Secret scan self-test::The report or log contains a generated value; --redact did not work."
             failed=1
           fi
-          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (detection)::Every generated value was detected and redacted (${summary# }); placeholders were not reported."
+          [ $failed -eq 0 ] && echo "::notice title=Secret scan self-test (detection)::Every generated value was detected and redacted (${summary#, }); placeholders were not reported."
           exit $failed
 
       # Tester F1: the scan must fail, not pass, when git cannot read part of the history. Two broken throwaway

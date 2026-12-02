@@ -1,7 +1,35 @@
 # Gitleaks ignore list for EMS (B15). One fingerprint per line: <commit>:<file>:<rule-id>:<line>.
 # Only findings in commits before the B14 merge (76fa79c) may be listed: the "Secret scan" CI job fails otherwise.
-# A fingerprint holds no secret value.
+# A fingerprint holds no secret value, and no value is written here.
 #
-# First scan (2026-12-02, Gitleaks 8.30.1 default rules, history reachable from the branch): no finding was a secret
-# that B14 removed, so this list has no entries. The two findings (test values from commit 65f3511) are allowlisted
-# narrowly in .gitleaks.toml instead.
+# B15 round 2 (2026-12-02): the EMS rules in .gitleaks.toml report these 13 findings, all in settings files of
+# commits before B14. No value is in a current file (the EMS.API and User Management Host settings were cleaned by B14
+# or earlier; the artifacts/tmp-api-build copies were deleted in B01). They are still in history, so they are treated as public
+# and must be rotated (B14 "Needs the CEO", N2). The default rules report nothing here.
+
+# 8a4ce49e10 (2026-03-12, "Initial commit"): SQL Server connection-string password in EMS.API/appsettings.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+8a4ce49e10abfb3ccd15d46e21497e61b91a6bf0:EMS.API/appsettings.json:ems-connection-string-password:9
+
+# d367cfb10b (2026-03-20, "Initial"): SQL Server connection-string password in EMS.API/appsettings.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+d367cfb10b97c2d39460e6d9f2b5939f96f515d8:EMS.API/appsettings.json:ems-connection-string-password:9
+
+# cc8c092728 (2026-04-08, "Integrate Pukar.Usermanagement with EMS.API and add submodule publish "): JWT signing key, SQL Server connection-string password in EMS.API/appsettings.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+cc8c092728d32609e52522167791cddcbff6338d:EMS.API/appsettings.json:ems-connection-string-password:27
+cc8c092728d32609e52522167791cddcbff6338d:EMS.API/appsettings.json:ems-jwt-signing-key:36
+
+# 841735a3b2 (2026-04-09, "Add JWT auth gate, dev admin seed, and ems-web login flow."): seed admin password in EMS.API/appsettings.Development.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+841735a3b23c93db54f3523e335b1fa05fbffeb2:EMS.API/appsettings.Development.json:ems-seed-admin-password:5
+
+# 55ff732507 (2026-04-27, "Add attendance reporting and analytics features"): JWT signing key, SQL Server connection-string password, seed admin password in artifacts/tmp-api-build/appsettings.Development.json; artifacts/tmp-api-build/appsettings.json. Folder deleted in B01; still in history, so to be rotated (N2).
+55ff732507d941c7389f36d424af0f70884ad1b7:artifacts/tmp-api-build/appsettings.Development.json:ems-seed-admin-password:5
+55ff732507d941c7389f36d424af0f70884ad1b7:artifacts/tmp-api-build/appsettings.json:ems-connection-string-password:27
+55ff732507d941c7389f36d424af0f70884ad1b7:artifacts/tmp-api-build/appsettings.json:ems-connection-string-password:28
+55ff732507d941c7389f36d424af0f70884ad1b7:artifacts/tmp-api-build/appsettings.json:ems-jwt-signing-key:50
+
+# 85e2665755 (2026-07-05, "Update Docker configuration and enhance security practices"): seed admin password in Pukar.Usermanagement/Pukar.Usermanagement.Host/appsettings.Development.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+85e266575501656337dd9a06642589a4a33e9938:Pukar.Usermanagement/Pukar.Usermanagement.Host/appsettings.Development.json:ems-seed-admin-password:5
+
+# caaeffd50f (2026-07-27, "Refactor EMS architecture for single-host deployment with integrated U"): SQL Server connection-string password, seed admin password in EMS.API/appsettings.Development.json. Not in any current file (removed by B14 or earlier); still in history, so to be rotated (N2).
+caaeffd50f673225d53cabd153ea4c790992f07c:EMS.API/appsettings.Development.json:ems-connection-string-password:3
+caaeffd50f673225d53cabd153ea4c790992f07c:EMS.API/appsettings.Development.json:ems-connection-string-password:4
+caaeffd50f673225d53cabd153ea4c790992f07c:EMS.API/appsettings.Development.json:ems-seed-admin-password:21
