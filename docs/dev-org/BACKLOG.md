@@ -230,12 +230,13 @@ Acceptance:
 - The workflow builds the Docker images.
 
 ## B15 — Frontend security upgrades and automatic scanning
-Status: Todo
+Status: Done
 Risk: Medium
 Areas: frontend, ci
 Depends-on: B01
 Sources: C15, C10
 Goal: Upgrade the vulnerable direct frontend packages (Next.js, axios, zod), move build-only tools (shadcn CLI, SVG loader) to development dependencies, turn on Dependabot for npm, NuGet and GitHub Actions, and add a secret scan (Gitleaks) to the workflow.
+Done-note: 2026-12-03 feature/b15-frontend-security
 Acceptance:
 - (Reviewer 2026-12-02) Pin the Docker base and service images (SQL Server, Mongo, Mongo Express, .NET, Node) to digests.
 - (Reviewer 2026-11-26) Downloads and logo files also send a `Content-Security-Policy: sandbox` header.
@@ -336,12 +337,13 @@ Acceptance:
 
 ## B22 — Move the frontend and CI from Node 20 to a supported Node version
 Status: Todo
-Risk: Low
+Risk: Medium
 Areas: frontend, ci, docker
 Depends-on: B01
 Sources: Reviewer 2026-11-17 (B01 review)
 Goal: Node 20 reached end of life in April 2026. Move CI, the ems-web Dockerfile, the package.json engines field and CONTRIBUTING.md to Node 22 or 24 LTS, keeping lint, tests and build green.
 Acceptance:
+- (Reviewer 2026-12-03) Also move to vitest 5 (clears the dev-only tinypool critical left by B15), update the pinned node image digest and the Dependabot ignore on Node majors, and close the vitest 5 Dependabot PR this unblocks. Suggested next: the production web image still runs Node 20 (end of life).
 - CI runs the frontend on the new Node version and passes.
 - ems-web Dockerfile and `engines` match it.
 - CONTRIBUTING.md names the new version.
@@ -634,6 +636,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-03, B15) Secret scan and pin follow-ups: the CI SQL Server digest is checked against compose; the pin guard finds files by pattern, not a fixed list; Dependabot groups action majors separately; the four old probe/* branches are scanned once (or deleted); the scan also reports low-entropy SQL_SA_PASSWORD values in env files and passwords in mongodb:// URIs; the .gitleaksignore comments are corrected (the old values still appear in the deny list, tests, smoke script and docs on purpose); the smoke test no longer prints the old default admin password; a real-browser upload and download is tried after the axios upgrade.
 - Test signing keys are refused outside the Testing environment; a Production start with a low-entropy key logs a warning.
 - A settings refusal under Docker does not restart in a tight loop (or the README says what to expect), proven in the smoke test.
 - A unit test covers the same-origin token refresh.
