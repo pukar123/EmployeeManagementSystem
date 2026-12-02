@@ -7,3 +7,19 @@ title = "EMS Gitleaks configuration"
 
 [extend]
 useDefault = true
+
+# Deliberate test values in current files (B15 first scan). Each entry needs both the path and the pattern
+# (condition AND), so the same value anywhere else, or any other value in these files, is still reported.
+
+[[allowlists]]
+description = "docker-smoke.sh S12: a deliberately invalid 20-character signing key the API must refuse at start-up; it never signs anything"
+condition = "AND"
+paths = ['''^\.github/scripts/docker-smoke\.sh$''']
+regexes = ['''^Short-Key-20-chars-x$''']
+
+[[allowlists]]
+description = "StartupSettingsCheckTests: the GoodKey constant is a test-only signing key for the start-up settings unit tests (no host, never used outside the test)"
+condition = "AND"
+paths = ['''^EMS\.API\.IntegrationTests/Startup/StartupSettingsCheckTests\.cs$''']
+regexTarget = "line"
+regexes = ['''private const string GoodKey = "[^"]{32,64}";''']

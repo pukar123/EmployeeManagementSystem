@@ -105,7 +105,8 @@ jobs:
         --no-build
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); keep equal to docker-compose.yml by hand.
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
         env:
           ACCEPT_EULA: Y
           MSSQL_SA_PASSWORD: CiOnly-Throwaway-Pw1
@@ -406,7 +407,8 @@ jobs:
       MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
     services:
       mssql:
-        image: mcr.microsoft.com/mssql/server:2022-latest
+        # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); keep equal to docker-compose.yml by hand.
+        image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
         env:
           ACCEPT_EULA: Y
           MSSQL_SA_PASSWORD: CiOnly-SqlTests-Pw2
@@ -572,16 +574,6 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      # TEMPORARY (B15): prints the multi-platform index digest of each base image, to pin them. Removed before review.
-      - name: TEMP resolve image digests
-        run: |
-          for ref in mcr.microsoft.com/dotnet/sdk:9.0 mcr.microsoft.com/dotnet/aspnet:9.0 node:20-alpine \
-            mcr.microsoft.com/mssql/server:2022-latest mongo:7.0 mongo-express:1.0.2; do
-            digest=$(docker buildx imagetools inspect "$ref" 2>&1 | grep -m 1 -E '^Digest:' | awk '{print $2}')
-            media=$(docker buildx imagetools inspect "$ref" 2>&1 | grep -m 1 -E '^MediaType:' | awk '{print $2}')
-            echo "::notice title=Digest $ref::$digest ($media) resolved $(date -u +%Y-%m-%dT%H:%MZ)"
-          done
 
       # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
       # to a commit SHA.
@@ -883,9 +875,10 @@ jobs:
         run: |
           set +e
           commits=$(git rev-list --count HEAD)
-          gitleaks git . --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact=100 --no-banner --verbose \
+          gitleaks git . --log-opts="--full-history HEAD" --config .gitleaks.toml --gitleaks-ignore-path .gitleaksignore --redact=100 --no-banner --verbose \
             --exit-code 1 --report-format json --report-path "$RUNNER_TEMP/gitleaks.json" > "$RUNNER_TEMP/gitleaks.log" 2>&1
           status=$?
+          # --log-opts: only commits reachable from HEAD (gitleaks otherwise reads every fetched branch with --all).
           tail -n 5 "$RUNNER_TEMP/gitleaks.log"
           if [ $status -eq 0 ]; then
             echo "::notice title=Secret scan::No new findings in $commits commits (history reachable from $(git rev-parse --short HEAD))."
