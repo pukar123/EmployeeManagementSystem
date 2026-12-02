@@ -185,7 +185,7 @@ public class DocumentsController : ControllerBase
     [HttpGet("{id:int}/file")]
     public async Task<IActionResult> Download(int id, CancellationToken cancellationToken)
     {
-        Response.Headers[FileDownloadHeaders.NoSniffHeader] = FileDownloadHeaders.NoSniffValue;
+        FileDownloadHeaders.ApplyFileResponseHeaders(Response);
 
         StoredFileModel? stored;
         try

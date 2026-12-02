@@ -1,0 +1,3 @@
+# Gitleaks ignore list for EMS (B15). One fingerprint per line: <commit>:<file>:<rule-id>:<line>.
+# Only findings in commits before the B14 merge (76fa79c) may be listed: the "Secret scan" CI job fails otherwise.
+# A fingerprint holds no secret value.

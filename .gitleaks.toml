@@ -1,0 +1,9 @@
+# Gitleaks configuration for EMS (B15). The "Secret scan" CI job uses it with the Gitleaks CLI.
+# The default Gitleaks rules apply. Any allowlist added here must be narrow (an exact value and its path) with a
+# comment saying why the value is not a secret. Never allowlist whole paths or rules for production code or settings
+# files (appsettings*.json, docker-compose*, .env*).
+
+title = "EMS Gitleaks configuration"
+
+[extend]
+useDefault = true

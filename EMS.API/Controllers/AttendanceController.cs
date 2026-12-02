@@ -1,4 +1,5 @@
 using EMS.API.Auth;
+using EMS.API.Services;
 using EMS.Application.DTOs.Attendance;
 using EMS.Application.Services.Attendance;
 using Microsoft.AspNetCore.Authorization;
@@ -208,6 +209,9 @@ public class AttendanceController : ControllerBase
         [FromQuery] AttendanceExportRequestModel request,
         CancellationToken cancellationToken)
     {
+        // B15: the export is a download, so it gets the same file headers (nosniff, CSP sandbox).
+        FileDownloadHeaders.ApplyFileResponseHeaders(Response);
+
         try
         {
             var fileData = await _attendanceService.ExportReportAsync(request, cancellationToken);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useCreateActionParam } from "@/features/command-palette/hooks/useCreateActionParam";
@@ -27,13 +27,9 @@ export function EmployeesSection() {
   const queryClient = useQueryClient();
   const { organizationId } = useOrganizationContext();
   const { capabilities, isLoading: capabilitiesLoading } = useEmployeeCapabilities();
+  // Null until the user changes a filter; until then the directory uses the default filters for the organisation
+  // (derived below, so no effect is needed to seed them).
   const [filterState, setFilterState] = useState<EmployeeDirectoryQuery | null>(null);
-
-  useEffect(() => {
-    if (organizationId) {
-      setFilterState((prev) => prev ?? defaultDirectoryQuery(organizationId));
-    }
-  }, [organizationId]);
 
   const directoryQuery = useMemo(() => {
     if (!organizationId) return null;
@@ -87,7 +83,7 @@ export function EmployeesSection() {
     if (!organizationId) return;
     setFilterState({
       ...defaultDirectoryQuery(organizationId),
-      isArchived: filterState?.isArchived ?? false,
+      isArchived: directoryQuery?.isArchived ?? false,
     });
   };
 

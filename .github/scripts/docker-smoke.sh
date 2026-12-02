@@ -4,7 +4,7 @@
 #
 # Usage: docker-smoke.sh <smoke|after-recreate|refusals|tools>
 #   smoke           S1-S9: pages, health, sign-in, a 15 MB document through the web app, the 15 MB + 1 byte refusal,
-#                   and an organisation logo. Saves what later modes need in $RUNNER_TEMP/docker-smoke.
+#                   and an organisation logo. B15: the download and the logo carry Content-Security-Policy: sandbox. Saves what later modes need in $RUNNER_TEMP/docker-smoke.
 #   after-recreate  S10-S11: after the API container is recreated, the document and the logo are still there.
 #   refusals        S12: the API refuses to start with an example key, a short key and a known admin password.
 #   tools           S12: Mongo Express (tools profile) asks for a password.
@@ -51,11 +51,12 @@ summary() {
   echo "::notice title=Docker smoke ($MODE): ${#PASSED[@]} checks passed::$message"
 }
 
-# http METHOD URL [curl arguments...]: sets STATUS; the body is in $WORK/body.
+# http METHOD URL [curl arguments...]: sets STATUS; the body is in $WORK/body and the response headers in $WORK/headers.
 http() {
   local method="$1" url="$2"
   shift 2
-  if ! STATUS=$(curl -sS -o "$WORK/body" -w '%{http_code}' -X "$method" "$url" "$@" 2> "$WORK/curl.err"); then
+  : > "$WORK/headers"
+  if ! STATUS=$(curl -sS -o "$WORK/body" -D "$WORK/headers" -w '%{http_code}' -X "$method" "$url" "$@" 2> "$WORK/curl.err"); then
     STATUS="no response ($(tr -d '\n' < "$WORK/curl.err"))"
   fi
 }
@@ -78,6 +79,15 @@ get_with_retry() {
     sleep 3
   done
   fail "$name" "Expected HTTP $expected after 6 attempts, got $STATUS. Body: $(body_excerpt)"
+}
+
+# B15: the last response (through the web app) has exactly one Content-Security-Policy header, "sandbox", and nosniff.
+expect_sandbox() {
+  local csp nosniff
+  csp=$(grep -i '^content-security-policy:' "$WORK/headers" | cut -d: -f2- | tr -d '\r' | sed -E 's/^ +| +$//g' | paste -sd '|' -)
+  nosniff=$(grep -i '^x-content-type-options:' "$WORK/headers" | cut -d: -f2- | tr -d '\r' | sed -E 's/^ +| +$//g' | paste -sd '|' -)
+  [ "$csp" = "sandbox" ] || fail "$1" "Expected one 'Content-Security-Policy: sandbox' header through the web app, got '$csp'."
+  [ "$nosniff" = "nosniff" ] || fail "$1" "Expected 'X-Content-Type-Options: nosniff' through the web app, got '$nosniff'."
 }
 
 save() {
@@ -222,15 +232,18 @@ download_and_compare() {
   [ "$actual_hash" = "$expected_hash" ] \
     || fail "$1 download the document" "SHA-256 differs: uploaded $expected_hash, downloaded $actual_hash ($(stat -c %s "$WORK/body") bytes)."
   pass "$1 the downloaded document has the same SHA-256 ($expected_hash)"
+  expect_sandbox "$1 download headers"
+  pass "$1 the download has Content-Security-Policy: sandbox and nosniff through the web app"
 }
 
 check_logo() {
   local logo_path content_type
   logo_path=$(load logo_path)
   get_with_retry "$1 get the logo" "$WEB$logo_path" 200
+  expect_sandbox "$1 logo headers"
   content_type=$(curl -sS -o /dev/null -w '%{content_type}' "$WEB$logo_path")
   [ "$content_type" = "image/png" ] || fail "$1 get the logo" "Expected image/png, got '$content_type'."
-  pass "$1 the logo is served at $WEB$logo_path as image/png"
+  pass "$1 the logo is served at $WEB$logo_path as image/png with Content-Security-Policy: sandbox and nosniff"
 }
 
 after_recreate() {

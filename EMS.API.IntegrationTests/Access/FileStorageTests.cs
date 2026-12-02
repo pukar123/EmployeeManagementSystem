@@ -29,6 +29,7 @@ public sealed class FileStorageTests : AccessTestFixture
     private const int SeededAttachmentE1 = 8801;
     private const int AnonymousDocumentId = 8801;
     private const int MissingFileDocumentId = 8802;
+    private const int MissingFileAttachmentId = 8802;
     private const string SeededAttachmentContent = "B08 seeded leave evidence";
 
     private static readonly int E1 = TestSeed.E1.EmployeeId;
@@ -105,6 +106,19 @@ public sealed class FileStorageTests : AccessTestFixture
                 UpdatedAtUtc = now,
             });
 
+            // B15: a leave attachment row whose file is not on disk, for the 404 header check.
+            db.LeaveRequestAttachments.Add(new LeaveRequestAttachment
+            {
+                Id = MissingFileAttachmentId,
+                LeaveRequestId = RequestE1,
+                FileName = "b15 missing.pdf",
+                ContentType = "application/pdf",
+                FileSizeBytes = 10,
+                StoragePath = $"Leave/{RequestE1}/b15-missing.pdf",
+                CreatedAtUtc = now,
+                UpdatedAtUtc = now,
+            });
+
             return Task.CompletedTask;
         });
     }
@@ -158,6 +172,8 @@ public sealed class FileStorageTests : AccessTestFixture
         {
             Assert.That(response.Content.Headers.ContentType?.MediaType, Is.EqualTo("image/png"));
             Assert.That(body, Is.EqualTo(png));
+            Assert.That(NoSniff(response), Is.EqualTo("nosniff"), "X-Content-Type-Options");
+            Assert.That(Csp(response), Is.EqualTo("sandbox"), "B15: Content-Security-Policy");
         });
     }
 
@@ -311,6 +327,65 @@ public sealed class FileStorageTests : AccessTestFixture
         Assert.That(File.Exists(PrivatePath(storedKey)), Is.False, "The file must be removed from the private root.");
     }
 
+    [Test]
+    public async Task B15_01_DocumentDownload_DeniedAndNotFound_CarrySandbox()
+    {
+        using (var denied = await ExpectRawStatusAsync(TestUsers.NoRole, $"/api/Documents/{AnonymousDocumentId}/file", HttpStatusCode.Forbidden))
+            AssertFileSafetyHeaders(denied, "document download 403");
+
+        using var missing = await ExpectRawStatusAsync(TestUsers.Admin, $"/api/Documents/{MissingFileDocumentId}/file", HttpStatusCode.NotFound);
+        AssertFileSafetyHeaders(missing, "document download 404");
+    }
+
+    [Test]
+    public async Task B15_02_LeaveAttachmentDownload_DeniedAndNotFound_CarrySandbox()
+    {
+        using (var denied = await ExpectRawStatusAsync(EmployeeE2, $"/api/LeaveAttachments/{SeededAttachmentE1}/file", HttpStatusCode.Forbidden))
+            AssertFileSafetyHeaders(denied, "leave attachment download 403");
+
+        using var missing = await ExpectRawStatusAsync(TestUsers.Admin, $"/api/LeaveAttachments/{MissingFileAttachmentId}/file", HttpStatusCode.NotFound);
+        AssertFileSafetyHeaders(missing, "leave attachment download 404");
+    }
+
+    [Test]
+    public async Task B15_03_EmployeeDirectoryExport_IsASandboxedAttachment()
+    {
+        using var response = await ExpectRawStatusAsync(TestUsers.Admin, $"/api/Employees/export?organizationId={TestSeed.O1.Id}&format=csv", HttpStatusCode.OK);
+        AssertFileSafetyHeaders(response, "employee directory export");
+        Assert.That(response.Content.Headers.ContentDisposition?.DispositionType, Is.EqualTo("attachment"));
+    }
+
+    [Test]
+    public async Task B15_04_AttendanceReportExport_IsASandboxedAttachment()
+    {
+        using var response = await ExpectRawStatusAsync(TestUsers.Admin,
+            $"/api/Attendance/reports/export?organizationId={TestSeed.O1.Id}&fromDate=2027-06-01&toDate=2027-06-01&format=csv", HttpStatusCode.OK);
+        AssertFileSafetyHeaders(response, "attendance report export");
+        Assert.That(response.Content.Headers.ContentDisposition?.DispositionType, Is.EqualTo("attachment"));
+    }
+
+    [Test]
+    public async Task B15_05_JsonEndpoint_HasNoContentSecurityPolicy()
+    {
+        using var response = await ExpectRawStatusAsync(TestUsers.Admin, $"/api/Documents/{AnonymousDocumentId}", HttpStatusCode.OK);
+        Assert.That(response.Headers.Contains("Content-Security-Policy"), Is.False,
+            "B15: the sandbox policy is only for files, not JSON API responses.");
+    }
+
+    private static void AssertFileSafetyHeaders(HttpResponseMessage response, string what)
+        => Assert.Multiple(() =>
+        {
+            Assert.That(NoSniff(response), Is.EqualTo("nosniff"), $"{what}: X-Content-Type-Options");
+            Assert.That(Csp(response), Is.EqualTo("sandbox"), $"{what}: Content-Security-Policy (exactly one header, value sandbox)");
+        });
+
+    private static string? NoSniff(HttpResponseMessage response)
+        => response.Headers.TryGetValues("X-Content-Type-Options", out var values) ? string.Join(",", values) : null;
+
+    /// <summary>Every Content-Security-Policy value joined with "|", so a duplicated header shows as "sandbox|sandbox".</summary>
+    private static string? Csp(HttpResponseMessage response)
+        => response.Headers.TryGetValues("Content-Security-Policy", out var values) ? string.Join("|", values) : null;
+
     private static Document NewDocument(int id, string storedPath, DateTime now) => new()
     {
         Id = id,
@@ -391,8 +466,8 @@ public sealed class FileStorageTests : AccessTestFixture
             Assert.That(disposition?.DispositionType, Is.EqualTo("attachment"));
             Assert.That(disposition?.FileName?.Trim('"'), Is.EqualTo(expectedName), "filename");
             Assert.That(disposition?.FileNameStar, Is.EqualTo(expectedName), "filename*");
-            Assert.That(response.Headers.TryGetValues("X-Content-Type-Options", out var noSniff) ? string.Join(",", noSniff) : null,
-                Is.EqualTo("nosniff"), "X-Content-Type-Options");
+            Assert.That(NoSniff(response), Is.EqualTo("nosniff"), "X-Content-Type-Options");
+            Assert.That(Csp(response), Is.EqualTo("sandbox"), "B15: Content-Security-Policy");
         });
     }
 

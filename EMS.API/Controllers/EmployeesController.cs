@@ -1,3 +1,4 @@
+using EMS.API.Services;
 using EMS.Application.DTOs.Employee;
 using EMS.Application.DTOs.Site;
 using EMS.Application.Services.EmployeeSites;
@@ -87,6 +88,9 @@ public class EmployeesController : ControllerBase
         [FromQuery] string format = "csv",
         CancellationToken cancellationToken = default)
     {
+        // B15: the export is a download, so it gets the same file headers (nosniff, CSP sandbox).
+        FileDownloadHeaders.ApplyFileResponseHeaders(Response);
+
         try
         {
             await _employeeAccessService.EnsureCanExportEmployeesAsync(cancellationToken);

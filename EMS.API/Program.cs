@@ -302,8 +302,8 @@ try
         FileProvider = new PhysicalFileProvider(logoRootPath),
         ContentTypeProvider = logoContentTypes,
         ServeUnknownFileTypes = false,
-        OnPrepareResponse = context =>
-            context.Context.Response.Headers[FileDownloadHeaders.NoSniffHeader] = FileDownloadHeaders.NoSniffValue,
+        // B15: nosniff and Content-Security-Policy: sandbox, as for downloads.
+        OnPrepareResponse = context => FileDownloadHeaders.ApplyFileResponseHeaders(context.Context.Response),
     });
 
     app.UseCors("EmsWeb");

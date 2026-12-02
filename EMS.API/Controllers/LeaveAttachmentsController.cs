@@ -117,7 +117,7 @@ public class LeaveAttachmentsController : ControllerBase
     [HttpGet("{id:int}/file")]
     public async Task<IActionResult> Download(int id, CancellationToken cancellationToken)
     {
-        Response.Headers[FileDownloadHeaders.NoSniffHeader] = FileDownloadHeaders.NoSniffValue;
+        FileDownloadHeaders.ApplyFileResponseHeaders(Response);
 
         try
         {
