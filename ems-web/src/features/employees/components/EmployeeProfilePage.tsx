@@ -602,7 +602,7 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
       >
         <p className="text-sm text-muted-foreground">
           Create or link a sign-in for <strong className="text-foreground">{profile.email}</strong> and send an
-          invitation? Temporary passwords are not shown here for security.
+          invitation? The employee chooses their own password from the invitation link.
         </p>
       </Modal>
 

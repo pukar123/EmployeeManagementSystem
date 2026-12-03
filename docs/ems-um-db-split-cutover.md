@@ -1,5 +1,7 @@
 # EMS ↔ User Management database split cutover
 
+> **Historical — kept for reference.** This describes how EMS worked before the one-off move of User Management data out of `EMSDevDB` was done (migrations up to `20260719091637_RemoveLegacyUserManagementTables` exist; the steps that deploy a separate User Management host and set up HTTP/JWKS integration no longer apply). The warning about the destructive migration and its `[emp].[_UmLegacyDropApproved]` marker still holds, and the README repeats it. It does not describe the current system. Current: [README, Database migrations](../README.md#database-migrations).
+
 Safe rollout for moving User Management data out of the EMS database into a dedicated `UserManagementDb`.
 
 **Do not drop or truncate source `um.*` tables during the initial cutover.** Keep them until a later release after a soak period.

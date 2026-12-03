@@ -31,6 +31,8 @@ isProject: false
 
 # EMS-UserManagement Decoupling Implementation Plan
 
+> **Historical — kept for reference.** This describes how EMS worked before the HTTP decoupling planned here was replaced by the in-process single host (`EMS.API` composes User Management). It does not describe the current system. Current: [docs/architecture.md](../../docs/architecture.md).
+
 ## Execution Progress
 
 - [x] A1 Define and publish auth contract v1

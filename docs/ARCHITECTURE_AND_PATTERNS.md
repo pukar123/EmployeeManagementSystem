@@ -116,39 +116,39 @@ Infrastructure  →  Domain (implements interfaces; uses DbContext)
 
 | Project | Role |
 |---------|------|
-| `EMS.Domain` | `AppDbContext`, `DbModels/`, `Configurations/`, migrations, `IBaseRepository<T>` |
-| `EMS.Application` | DTOs, services, mapping |
-| `EMS.Infrastructure` | `BaseRepository<T>` |
-| `EMS.API` | Controllers, `Program.cs`, CORS, Serilog, health checks; **JWT validation only** (does not issue tokens) |
-| `EMS.ArchitectureTests` | NetArchTest rules: EMS must not reference UM implementation assemblies |
-| `ems-web` | Next.js App Router client; `NEXT_PUBLIC_EMS_API_BASE_URL` (EMS), `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` (User Management Host) |
+| `EMS.Domain` | `AppDbContext`, `DbModels/`, `Configurations/`, migrations, design-time `AppDbContextFactory`, `IBaseRepository<T>` (exposes `IQueryable<T>`) |
+| `EMS.Application` | DTOs, services (which query with EF Core LINQ on `GetQueryable()`, an accepted trade-off), mapping |
+| `EMS.Infrastructure` | `BaseRepository<T>`, in-process User Management adapters (`InProcessEmployeeUserManagementGateway`, `InProcessEmployeeInvitationService`, `InProcessUserManagementRoleMetadataClient`), audit interceptor |
+| `EMS.API` | Composition root: controllers, `Program.cs`, CORS, Serilog, health checks, local-disk file storage (`Services/`); **issues and validates** JWTs in-process (User Management is composed in this host) |
+| `EMS.ArchitectureTests` | NetArchTest rules: EMS.Domain and EMS.Application must not reference UM implementation assemblies; EMS.Infrastructure may reference UM Application/Domain/Contracts but not UM API or Host; EMS.API (composition root) may reference every UM project except Host; controllers do not use EF Core |
+| `EMS.Application.UnitTests` / `EMS.API.IntegrationTests` | Unit tests for services; API tests (in-memory, plus a `SqlServer` category) |
+| `ems-web` | Next.js App Router client; one API origin, `NEXT_PUBLIC_EMS_API_BASE_URL` (EMS.API) |
 | `Pukar.Notifications.Domain` / `.Application` | Reusable notification center core (entity, repository contract, inbox service) — see [notifications.md](../docs/notifications.md) |
 
 **Migrations:** `EMS.Domain`; startup project for EF tools: **`EMS.API`**.
 
-**EMS ↔ User Management boundary:** EMS consumes User Management **exclusively through HTTP contracts** (`Pukar.Usermanagement.Contracts`). EMS never references `Pukar.Usermanagement.API`, `.Application`, `.Domain`, or `.Infrastructure`, and never reads or writes User Management tables. See [ems-um-http-integration.md](ems-um-http-integration.md).
+**EMS ↔ User Management boundary:** EMS.Domain and EMS.Application use only `Pukar.Usermanagement.Contracts` and `Pukar.Shared`. EMS.Infrastructure holds the in-process adapters, so it references UM Application, Domain and Contracts (never UM API or Host). EMS.API composes everything and may reference every UM project except Host. EMS code never reads or writes User Management tables. These rules are enforced by `EMS.ArchitectureTests/UserManagementBoundaryTests.cs`. See [architecture.md](architecture.md).
 
 More diagrams: [architecture.md](architecture.md) (EMS-focused overview).
 
 ---
 
-## 8. Pukar.Usermanagement module (standalone identity service)
+## 8. Pukar.Usermanagement module (composed in-process by EMS.API)
 
 | Project | Role |
 |---------|------|
 | `Pukar.Shared` | Shared helpers/exceptions (also used by EMS) — lives under `Pukar.Usermanagement/Pukar.Shared/` |
-| `Pukar.Usermanagement.Contracts` | HTTP DTOs, service scopes, well-known roles — **only UM assembly EMS may reference** |
+| `Pukar.Usermanagement.Contracts` | HTTP DTOs, service scopes, well-known roles — the only UM assembly EMS.Domain and EMS.Application may reference |
 | `Pukar.Usermanagement.Domain` | `User`, `Role`, `AccountInvitation`, `UserManagementDbContext`, schema **`um`**, migrations |
 | `Pukar.Usermanagement.Application` | Auth, invitations, internal services |
-| `Pukar.Usermanagement.Infrastructure` | Repositories, JWT signing (RSA), BCrypt, SMTP |
+| `Pukar.Usermanagement.Infrastructure` | Repositories, JWT signing (HS256 `Jwt:SigningKey` in EMS.API; RSA for the stand-alone Host), BCrypt, SMTP |
 | `Pukar.Usermanagement.API` | Controllers (public + `api/internal/v1/*`) |
-| `Pukar.Usermanagement.Host` | **Canonical deployment host** — issues JWTs, owns identity data |
+| `Pukar.Usermanagement.Host` | Stand-alone host used by `Pukar.Usermanagement.IntegrationTests`; not used by EMS, Docker Compose or `dev:all` |
 
-**EMS integration (HTTP only):**
+**EMS integration (in-process):**
 
-- EMS validates user JWTs via UM issuer/audience/JWKS (`AddUserManagementJwtAuthentication`).
-- EMS calls internal APIs with a cached **service token** (`POST /api/internal/v1/service-token`).
-- Anti-corruption interface: `IEmployeeUserManagementGateway` → `HttpEmployeeUserManagementGateway`.
+- `EMS.API` composes User Management (`AddPukarUserManagement(..., useRsaSigning: false)`) and issues and validates HS256 tokens with `Jwt:SigningKey`; there is no JWKS or service token in use.
+- Anti-corruption interface: `IEmployeeUserManagementGateway` → `InProcessEmployeeUserManagementGateway` (plus `InProcessEmployeeInvitationService`, `InProcessUserManagementRoleMetadataClient`). The older `Http*` adapters remain in the code but are not registered.
 - Invitations: EMS orchestrates eligibility and stores `Employee.ExternalIdentityKey`; passwords, tokens, and email delivery stay in UM.
 - Position/employee role assignments store stable **`RoleKey`** (normalized name), not numeric UM role ids.
 - EMS-owned: `RoleKeyPermission`, `RoleKeyCapability`, menus, integration outbox.
@@ -160,9 +160,9 @@ Standalone clone: build **`Pukar.Usermanagement.sln`** (includes `Pukar.Shared`)
 ## 9. Frontend (`ems-web`)
 
 - **Next.js** App Router, feature folders under `src/features/{area}/` (`components`, `hooks`, `services`, `types`).
-- **HTTP:** `emsHttpClient` → EMS (`NEXT_PUBLIC_EMS_API_BASE_URL`); `userManagementHttpClient` → User Management Host (`NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL`) for auth, invitation accept, and admin users/roles.
-- Local stack: `npm run dev:all` starts UM Host, EMS.API, and Next.js.
-- See [ems-web/README.md](../ems-web/README.md) and [ems-um-http-integration.md](ems-um-http-integration.md).
+- **HTTP:** one API host. `emsHttpClient` → EMS.API (`NEXT_PUBLIC_EMS_API_BASE_URL`; empty = same origin through the Next.js rewrites; `next dev` falls back to `http://127.0.0.1:5246`). `userManagementHttpClient` still exists for auth, invitation accept and admin users/roles, but resolves to the same EMS origin unless the deprecated `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` is set.
+- Local stack: `npm run dev:all` builds and runs EMS.API and Next.js.
+- See [ems-web/README.md](../ems-web/README.md).
 
 ---
 
@@ -171,7 +171,7 @@ Standalone clone: build **`Pukar.Usermanagement.sln`** (includes `Pukar.Shared`)
 | Topic | Practice |
 |-------|----------|
 | **Standalone module** | `git subtree split -P Pukar.Usermanagement` pushes self-contained history to a `Pukar.Usermanagement` remote when you maintain it separately. |
-| **Submodule** | Optional: replace in-tree folder with `git submodule add` after remote exists; see [SUBMODULE_SETUP.md](../SUBMODULE_SETUP.md). |
+| **Submodule** | Optional and not done: `Pukar.Usermanagement/` is tracked in-tree (no `.gitmodules`). It could be replaced with `git submodule add` after a remote exists; see [SUBMODULE_SETUP.md](../SUBMODULE_SETUP.md). |
 | **NuGet** | Pack metadata in `Directory.Build.props`; publish when consumers should use `PackageReference` instead of project references. |
 
 ---
@@ -184,7 +184,7 @@ Standalone clone: build **`Pukar.Usermanagement.sln`** (includes `Pukar.Shared`)
 4. Add **mapper** if mapping is non-trivial.
 5. Register service in **API** `Program.cs`.
 6. Add **controller** with try/catch for **`BusinessRuleException`** mapping to appropriate HTTP responses.
-7. Add **tests** (when a test project exists) at Application or API level.
+7. Add **tests**: service rules in `EMS.Application.UnitTests`, endpoint behaviour and access checks in `EMS.API.IntegrationTests` (add the `SqlServer` category only for rules that need a real SQL Server), layer rules in `EMS.ArchitectureTests`, and frontend helpers as Vitest `*.test.ts` files in `ems-web`.
 
 ---
 
@@ -210,11 +210,12 @@ Standalone clone: build **`Pukar.Usermanagement.sln`** (includes `Pukar.Shared`)
 
 - EMS RBAC seed logic now checks both menu key and logical parent+route match to reduce duplicate logical rows during repeated startup seeding.
 
-### Employee linked-user temporary password
+### Employee first password (invitation)
 
-- Employee linked-user provisioning now generates temporary passwords as `FirstName@123`.
-- If first name cannot produce a valid segment, fallback format is `EMP{EmployeeNumber}@123`.
-- Newly provisioned users still have `MustChangePassword = true`.
+- Creating an employee queues `ProvisionEmployeeIdentity` (outbox). User Management creates an **inactive** account with a random, unusable password and a single-use invitation token (stored hashed, valid for 24 hours).
+- The employee opens the emailed `/accept-invitation` link and chooses their own password (`PasswordPolicy`: 12+ characters with upper case, lower case, digit and symbol); the account is then activated. No temporary or predictable password exists or is shown.
+- Without SMTP the invitation is saved as failed and HR gets an `employee.invitation.failed` notification; HR can resend from the profile **Access** tab.
+- The first admin comes from `SeedAdmin` (password from user secrets or `.env`). When an admin sets a user's password in User management, the user must change it at next sign-in.
 
 ### Historical tracking and retention
 

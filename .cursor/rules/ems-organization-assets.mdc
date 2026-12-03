@@ -22,7 +22,7 @@ alwaysApply: false
 ## API
 
 - Logo upload: `POST /api/Organizations/{id}/logo` with multipart field name **`file`**.
-- After upload, responses include **`logoRelativePath`** for clients to build a full URL with **`NEXT_PUBLIC_API_BASE_URL`**.
+- After upload, responses include **`logoRelativePath`** for clients to build a full URL with the EMS API base URL (`emsApiBaseUrl`, from **`NEXT_PUBLIC_EMS_API_BASE_URL`**).
 - The new logo is checked and saved, and the database updated, before the old logo file is deleted. A rejected upload leaves the current logo unchanged. Errors: 400 `file_type_not_allowed` / `file_empty`, 413 `file_too_large`.
 
 ## Web (`ems-web`)

@@ -1,4 +1,4 @@
-# Linux image for docker compose (Pukar.Usermanagement.Host)
+# Stand-alone Linux image for Pukar.Usermanagement.Host; not used by docker-compose.yml (EMS composes User Management in EMS.API)
 # mcr.microsoft.com/dotnet/sdk:9.0, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
 FROM mcr.microsoft.com/dotnet/sdk:9.0@sha256:1dfdb27e9c2c345cb598925ccf6b13719ecfebea8467bd4745c23a3c108cdf84 AS build
 WORKDIR /src

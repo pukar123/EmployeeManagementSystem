@@ -69,7 +69,7 @@ export default function ChangePasswordPage() {
             Change password
           </h1>
           <p className="mt-2 text-sm text-gray-500 dark:text-gray-400">
-            Update your temporary password before continuing.
+            Enter your current password and choose a new one. If an administrator set your password, change it here before continuing.
           </p>
           <form onSubmit={handleSubmit} className="mt-8 flex flex-col gap-5">
             <label className="flex flex-col gap-1.5 text-sm">

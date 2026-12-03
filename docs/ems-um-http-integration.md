@@ -1,6 +1,6 @@
 # EMS ↔ User Management HTTP integration
 
-> **⚠️ Superseded (historical).** EMS and User Management now run in **one host (`EMS.API`)** with User Management composed **in-process**. EMS no longer fetches remote JWKS, no longer acquires service tokens, and no longer calls a remote UM host over HTTP. Cross-context calls go through in-process anti-corruption adapters (`InProcessEmployeeUserManagementGateway`, `InProcessEmployeeInvitationService`) that call UM application services directly. See the root [README](../README.md) and [docs/architecture.md](architecture.md) for the current single-host model. The content below is retained only to describe the previous two-host topology during the transition.
+> **Historical — kept for reference.** This describes how EMS worked before User Management was composed in-process in the single `EMS.API` host (EMS then called a separate User Management host over HTTP, with JWKS and service tokens). It does not describe the current system. Current: [architecture.md](architecture.md).
 
 ## Overview (historical two-host model)
 

@@ -100,7 +100,7 @@ export function LeaveAdminSection() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">Leave Admin</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Policy and import operations (workflow deferred).</p>
+        <p className="mt-1 text-sm text-muted-foreground">Leave summary, policy and import operations.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-3">
@@ -112,7 +112,7 @@ export function LeaveAdminSection() {
         <div className="rounded-xl border border-border bg-card p-4 dark:bg-card">
           <p className="text-xs text-muted-foreground">Approved</p>
           <p className="text-2xl font-semibold">{summary?.approvedCount ?? 0}</p>
-          <p className="mt-1 text-xs text-muted-foreground">Separate metric; workflow approval remains deferred</p>
+          <p className="mt-1 text-xs text-muted-foreground">Requests approved by a manager or leave admin</p>
         </div>
         <div className="rounded-xl border border-border bg-card p-4 dark:bg-card">
           <p className="text-xs text-muted-foreground">On leave today</p>

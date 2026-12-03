@@ -11,22 +11,30 @@ Full cross-project narrative (Pukar, `Pukar.Shared`, EMS, `ems-web`, Git) lives 
 
 | Project | Responsibility |
 |---------|----------------|
-| **EMS.Domain** | Entities (`DbModels`), EF `AppDbContext`, entity configurations, migrations, `IBaseRepository<T>` (and other domain interfaces). |
-| **EMS.Application** | DTOs per business area, application services, static mapping helpers under `Mapping/`. |
-| **EMS.Infrastructure** | `BaseRepository<T>` and HTTP adapters (e.g. `HttpEmployeeUserManagementGateway`) wired to `AppDbContext` / external services. |
-| **EMS.API** | ASP.NET Core host: controllers, `Program.cs`, middleware, health, OpenAPI. **No** direct `DbContext` or EF usage in controllers. JWT **validation only** (User Management issues tokens). |
+| **EMS.Domain** | Entities (`DbModels`), EF `AppDbContext` (EF Core SqlServer), entity configurations, migrations, the design-time `AppDbContextFactory`, `IBaseRepository<T>` (exposes `IQueryable<T>` and EF's `IDbContextTransaction`) and other domain interfaces. |
+| **EMS.Application** | DTOs per business area, application services, static mapping helpers under `Mapping/`. Services query with EF Core async LINQ on `IBaseRepository<T>.GetQueryable()` (see "EF Core in Application" below). |
+| **EMS.Infrastructure** | `BaseRepository<T>`, the audit interceptor (`Persistence/Auditing/`), and the **in-process** User Management adapters that are registered: `InProcessEmployeeUserManagementGateway`, `InProcessEmployeeInvitationService`, `InProcessUserManagementRoleMetadataClient`. The `Http*` adapters and `UserManagementServiceTokenProvider` in `Integrations/UserManagement/` are not registered (unused). |
+| **EMS.API** | ASP.NET Core host and composition root: controllers, `Program.cs`, middleware, health, OpenAPI, local-disk file storage (`Services/`: `LocalDocumentFileStorage`, `LocalLeaveAttachmentStorage`, `LocalOrganizationLogoStorage`, `PrivateFileStore`). **No** direct `DbContext` or EF usage in controllers (architecture test). **Issues and validates** JWTs in-process (User Management is composed in this host; symmetric `Jwt:SigningKey`). |
 | **ems-web** | Next.js client (separate from backend projects above). |
 
 ## Dependency direction
 
-- **EMS.API** references **EMS.Application** (and indirectly Domain for hosting/migrations tooling as configured).
-- **EMS.Application** uses **Domain** abstractions (e.g. `IBaseRepository<T>`, entities); it **must not** reference **EMS.Infrastructure** directly.
-- **EMS.Infrastructure** implements Domain interfaces and references **EMS.Domain** + EF Core.
-- **User Management:** EMS may reference **`Pukar.Usermanagement.Contracts`** and **`Pukar.Shared` only**. Never reference `Pukar.Usermanagement.API`, `.Application`, `.Domain`, `.Infrastructure`, or `.Host`. Never open UM tables. Identity goes through `IEmployeeUserManagementGateway` (HTTP). See [docs/ems-um-http-integration.md](../../docs/ems-um-http-integration.md).
+- **EMS.API** is the composition root: it references EMS.Application, EMS.Domain, EMS.Infrastructure, `Pukar.Notifications.Application`, `Pukar.Shared` and the User Management Contracts, Application, Infrastructure, Domain and API projects. It never references `Pukar.Usermanagement.Host`.
+- **EMS.Application** uses **Domain** abstractions (e.g. `IBaseRepository<T>`, entities); it **must not** reference **EMS.Infrastructure** (architecture test).
+- **EMS.Infrastructure** implements Domain and Application interfaces and references EMS.Domain, EMS.Application and EF Core.
+- **User Management** (rules from `EMS.ArchitectureTests/UserManagementBoundaryTests.cs`):
+  - **EMS.Domain** and **EMS.Application** may use only `Pukar.Usermanagement.Contracts` and `Pukar.Shared`; never UM API, Application, Domain, Infrastructure or Host.
+  - **EMS.Infrastructure** may reference UM Application, Domain and Contracts (for the in-process adapters), but never UM API or Host.
+  - **EMS.API** may reference every UM project except Host.
+  - EMS code never opens UM tables; identity work goes through `IEmployeeUserManagementGateway` and the other Application interfaces, implemented in-process in Infrastructure. See [docs/architecture.md](../../docs/architecture.md).
+
+## EF Core in Application (accepted trade-off)
+
+EMS.Application references `Microsoft.EntityFrameworkCore` and its services use EF async LINQ (`ToListAsync`, `AnyAsync`, `Include`, `AsNoTracking`, ...) on `IBaseRepository<T>.GetQueryable()`. This is allowed in **services**. Never use EF or a `DbContext` in **controllers**. Do not add new direct `AppDbContext` injections in Application (one exists, `LegacyRoleKeyGuard`); use a repository. See README "Design decisions".
 
 ## Request flow
 
-Controllers call **application services** only. Services use **mappers** and **`IBaseRepository<T>`** to persist; **Infrastructure** implements the repository.
+Controllers call **application services** only. Services use **mappers** and **`IBaseRepository<T>`** to query and persist; **Infrastructure** implements the repository.
 
 ## DTOs (Application)
 

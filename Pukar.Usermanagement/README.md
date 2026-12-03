@@ -2,7 +2,7 @@
 
 JWT authentication, user/role administration, invitations, password reset, and service APIs.
 
-> **Deployment note:** these projects (`Contracts`, `Domain`, `Application`, `Infrastructure`, `API`) are now **composed in-process by `EMS.API`**, which is the single deployable host and composition root. User Management keeps its own `UserManagementDbContext`, `UserManagementDb`, and EF migrations. `Pukar.Usermanagement.Host` is retained for reference/tests but is **no longer required at runtime** — do not deploy it as a separate service. EMS registers everything through `AddPukarUserManagement(configuration, "UserManagementDb", useRsaSigning: false)` and serves the UM controllers via an MVC application part.
+> **Deployment note:** these projects (`Contracts`, `Domain`, `Application`, `Infrastructure`, `API`) are now **composed in-process by `EMS.API`**, which is the single deployable host and composition root. User Management keeps its own `UserManagementDbContext`, `UserManagementDb`, and EF migrations. `Pukar.Usermanagement.Host` is a stand-alone host used by `Pukar.Usermanagement.IntegrationTests`; EMS, `docker-compose.yml` and `npm run dev:all` do not use it — do not deploy it as a separate service for EMS. EMS registers everything through `AddPukarUserManagement(configuration, "UserManagementDb", useRsaSigning: false)` and serves the UM controllers via an MVC application part.
 
 ## Projects
 
@@ -12,17 +12,25 @@ JWT authentication, user/role administration, invitations, password reset, and s
 | `Pukar.Usermanagement.Contracts` | Stable public API contracts, scopes, claim constants |
 | `Pukar.Usermanagement.Domain` | Entities, `UserManagementDbContext`, migrations |
 | `Pukar.Usermanagement.Application` | Services, options |
-| `Pukar.Usermanagement.Infrastructure` | EF repositories, JWT (RS256), SMTP, DI |
+| `Pukar.Usermanagement.Infrastructure` | EF repositories, JWT (RS256 for the stand-alone Host, HS256 `Jwt:SigningKey` when composed in EMS.API), SMTP, DI |
 | `Pukar.Usermanagement.API` | Controllers and auth extensions |
-| `Pukar.Usermanagement.Host` | **Executable host** (canonical deployment) |
+| `Pukar.Usermanagement.Host` | Stand-alone executable host, used by `Pukar.Usermanagement.IntegrationTests`. Not used by EMS, Docker Compose or `dev:all` |
 
-## Standalone startup
+## Stand-alone startup (not used by EMS)
+
+EMS does not need this: in EMS, User Management runs inside `EMS.API` (see the [root README](../README.md)). To run the Host on its own, it needs its own settings first; none of them is in a committed file:
+
+| Setting | Where it comes from |
+|---------|--------------------|
+| `ConnectionStrings:UserManagementDb` | Host user secrets (`UserSecretsId` `5d2f4db2-2c5b-4ce5-8c5c-0f9fb6af7d9b` in the Host csproj: `dotnet user-secrets set "ConnectionStrings:UserManagementDb" "<connection string>" --project Pukar.Usermanagement.Host`) or the environment variable `ConnectionStrings__UserManagementDb`. `appsettings.json` holds an empty value, so without it the Host stops with "Connection string 'ConnectionStrings:UserManagementDb' is required". |
+| `Jwt:SigningKeyPemFile` (or `Jwt:SigningKeyPem`) | An RSA private key made with `tools/GenRsaKey` (below), kept **outside the repository**; point the setting at the file through user secrets or the environment. |
+| `SeedAdmin:Password` | Only for a seed admin (`SeedAdmin:Enabled` is true in `appsettings.Development.json`). Blank means the seed is skipped. Set it in user secrets. |
 
 ```bash
 dotnet run --project Pukar.Usermanagement.Host
 ```
 
-Default URLs: `https://localhost:7098` / `http://localhost:5137` (see `launchSettings.json`).
+Default URLs: `https://localhost:7098` / `http://localhost:5137` (see `launchSettings.json`). The Host's `Dockerfile` builds a stand-alone image; `docker-compose.yml` does not use it.
 
 ## Database
 
@@ -34,13 +42,15 @@ Use a **dedicated** SQL Server database (`UserManagementDb`), separate from EMS 
 }
 ```
 
-Apply migrations (Host is the startup project):
+Apply migrations with `EMS.API` as the startup project (the same command as the [root README](../README.md#database-migrations), which CI runs). From the repository root:
 
 ```bash
-dotnet ef database update --project Pukar.Usermanagement.Domain --startup-project Pukar.Usermanagement.Host --context UserManagementDbContext
+dotnet ef database update --project Pukar.Usermanagement/Pukar.Usermanagement.Domain --startup-project EMS.API --context UserManagementDbContext
 ```
 
-If you previously stored `um` schema inside `EMSDevDB`, use the idempotent split migrator before cutover:
+The connection string comes from EMS.API's user secrets or the environment (`UM_CONNECTION`, or `ConnectionStrings__UserManagementDb`), or from `--connection`.
+
+**Historical (done):** the one-off move of the `um` schema out of `EMSDevDB`. If you still had it there, the idempotent split migrator was used before cutover:
 
 ```bash
 dotnet run --project tools/UmDbSplitMigrator -- --mode dry-run --source "<EMS>" --target "<UserManagementDb>"
@@ -48,27 +58,27 @@ dotnet run --project tools/UmDbSplitMigrator -- --mode apply --source "<EMS>" --
 dotnet run --project tools/UmDbSplitMigrator -- --mode validate --source "<EMS>" --target "<UserManagementDb>"
 ```
 
-Full cutover sequence: [docs/ems-um-db-split-cutover.md](../docs/ems-um-db-split-cutover.md).
+Full cutover sequence (historical): [docs/ems-um-db-split-cutover.md](../docs/ems-um-db-split-cutover.md).
 
 ## Configuration
 
 | Section | Purpose |
 |---------|---------|
 | `ConnectionStrings:UserManagementDb` | SQL Server database |
-| `Jwt` | Issuer (`Pukar.Usermanagement`), audience (`ems`), RSA key (`SigningKeyPem` or `SigningKeyPemFile`) |
+| `Jwt` | Issuer (`Pukar.Usermanagement`), audience (`ems`). Stand-alone Host: RSA key (`SigningKeyPem` or `SigningKeyPemFile`). EMS.API: symmetric `Jwt:SigningKey` only; it refuses the PEM settings |
 | `SeedAdmin` | Optional default admin user on startup |
 | `Smtp` | Invitation and password-reset email delivery; use Gmail SMTP with an app password for local development |
 | `PasswordReset` | Password-reset token lifetime, request cooldown, cap of reset emails per inbox per hour across all addresses (`MaxEmailsPerHour`, default 3, silent) and background queue size (`QueueCapacity`, default 100) |
 | `Registration` | Public self-registration switch (off by default), see below |
 | `AuthRateLimiting` | Limits for the anonymous sign-in and password-recovery endpoints, see below |
 | `SignInLockout` | Account lockout after repeated failed sign-ins (B13), see below |
-| `ServiceClients:Ems` | EMS client-credentials (`client_id` + secret) |
+| `ServiceClients:Ems` | EMS client-credentials (`client_id` + secret) for the internal endpoints; EMS.API seeds this client only when `ServiceClients:Ems:Secret` (`EMS_UM_SERVICE_CLIENT_SECRET` in Docker) is set |
 | `Cors:AllowedOrigins` | Browser clients |
 
-Generate a dev RSA key:
+Generate a dev RSA key for the stand-alone Host (write it outside the repository):
 
 ```bash
-dotnet run --project tools/GenRsaKey -- Pukar.Usermanagement.Host/dev-rsa-key.pem
+dotnet run --project tools/GenRsaKey -- <folder outside the repository>/um-dev-rsa-key.pem
 ```
 
 ## Sign-in and registration protection
@@ -135,7 +145,7 @@ Every refusal from either tier is the same **429** `rate_limited` answer with `R
 | `POST /api/auth/change-password` | User JWT |
 | `GET/POST/PUT /api/users`, `api/roles` | Admin user JWT |
 | `POST /api/invitations/accept` | Anonymous, rate limited |
-| `GET /.well-known/jwks.json` | Anonymous |
+| `GET /.well-known/jwks.json` | Anonymous (stand-alone Host with an RSA key; returns 404 on EMS.API) |
 | `GET /health` | Anonymous |
 
 ### Internal (service JWT required)
@@ -161,11 +171,11 @@ Forward audit context from EMS using headers `X-Initiating-User-Id` and `X-Initi
 - `roles.manage` — metadata, replace roles by normalized keys
 - `invitations.manage` — create/list/resend/revoke invitations
 
-## EMS integration (next phase)
+## EMS integration
 
-EMS should validate user JWTs via `/.well-known/jwks.json` only (no private key). Call internal APIs with an EMS service token from `POST /api/internal/v1/service-token`.
+EMS composes User Management in-process in `EMS.API` (`AddPukarUserManagement(..., useRsaSigning: false)`): it issues and validates HS256 tokens with `Jwt:SigningKey` and calls the UM application services directly through in-process adapters. It does not use JWKS or service tokens. The internal `api/internal/v1/*` endpoints are kept for compatibility; the EMS service client is seeded only when `ServiceClients:Ems:Secret` (`EMS_UM_SERVICE_CLIENT_SECRET`) is set.
 
-Claim contract: [docs/AUTH_CONTRACT.md](docs/AUTH_CONTRACT.md).
+Claim contract of the stand-alone Host (historical for EMS): [docs/AUTH_CONTRACT.md](docs/AUTH_CONTRACT.md).
 
 ## Build & test
 

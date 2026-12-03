@@ -1,5 +1,7 @@
 # Pukar.Usermanagement: standalone repo and submodule
 
+> **Optional, not done.** `Pukar.Usermanagement/` is tracked in this repository; there is no submodule (no `.gitmodules`). The steps below were never carried out. Current: [ARCHITECTURE_AND_PATTERNS.md section 10](docs/ARCHITECTURE_AND_PATTERNS.md#10-git-and-distribution).
+
 The branch `pukar-um-standalone` contains only the history of the `Pukar.Usermanagement/` folder (created with `git subtree split -P Pukar.Usermanagement -b pukar-um-standalone`).
 
 ## 1. Create the GitHub repository

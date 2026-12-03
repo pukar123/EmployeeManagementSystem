@@ -39,9 +39,9 @@ EMS centralizes core workforce operations so HR and operations teams can maintai
 - Consumes team-related employee and attendance data based on assigned role access
 - **My team** dashboard (`/manager/team`) shows direct reports with operational summary counts (attendance today, pending leave, overdue tasks, upcoming scheduled changes)
 
-### Employee (future-facing)
+### Employee
 
-- Potential self-service consumer for profile/attendance views as scope evolves
+- **Employee Portal** (`/employee-portal`, `/employee-portal/leave`): staff start their own shifts and tasks, and request and track their leave
 
 ## 3) Current business capability map
 
@@ -66,7 +66,19 @@ EMS centralizes core workforce operations so HR and operations teams can maintai
 
 - Attendance endpoints and related workflow support for operational tracking
 
-### E. Manager team operations
+### E. Leave
+
+- Leave types, policy rules, balances, requests with attachments and bulk import
+- Approve or reject by the employee's direct manager (**My team**) or a leave admin; the balance is checked and deducted at approval, and cancelling approved leave gives it back
+- Accrual and leave-year reset run through the API (no screen or scheduler yet)
+
+### F. Documents, shifts, tasks and notifications
+
+- Employee documents stored privately, with expiry reminders
+- Shifts and tasks with calendar views
+- In-app notifications (task assigned, leave submitted/approved/rejected, invitation failed, upcoming scheduled change, document expiring)
+
+### G. Manager team operations
 
 - Manager team dashboard for direct reports (`GET /api/Manager/team`, `/manager/team`)
 - Server-side scoping: managers see only their reporting tree unless they have admin permissions
@@ -124,9 +136,9 @@ EMS centralizes core workforce operations so HR and operations teams can maintai
 
 1. Stabilize role-permission experience and admin operability
 2. Expand attendance reporting and exception handling
-3. ~~Add manager-focused team views and actions~~ — **My team** dashboard available; further manager actions (approvals, bulk operations) remain roadmap
+3. ~~Add manager-focused team views and actions~~ — **My team** dashboard available; manager leave approvals available on **My team**; bulk operations remain roadmap
 4. ~~Introduce structured onboarding task workflow~~ — **Onboarding checklists** available (org templates, preboarding task generation, profile progress)
-5. Evaluate employee self-service capability rollout
+5. Extend employee self-service (the **Employee Portal** exists)
 
 ## 9) Document ownership and usage
 

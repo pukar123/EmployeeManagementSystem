@@ -11,6 +11,7 @@ import {
   departmentTransferSchema,
   type DepartmentTransferValues,
 } from "../types/employee-transfer.schema";
+import { describeCurrentDepartment, formatDepartmentLabel } from "../utils/transferLabels";
 
 type DepartmentTransferFormProps = {
   employee: Employee;
@@ -22,10 +23,6 @@ type DepartmentTransferFormProps = {
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 dark:bg-card dark:text-foreground";
-
-function formatDepartmentLabel(d: Department): string {
-  return d.code ? `${d.name} (${d.code})` : d.name;
-}
 
 export function DepartmentTransferForm({
   employee,
@@ -55,7 +52,9 @@ export function DepartmentTransferForm({
       onSubmit={form.handleSubmit(async (values) => onSubmit(values))}
     >
       <h3 className="text-sm font-semibold text-foreground">Department Transfer</h3>
-      <p className="text-xs text-muted-foreground">Current department ID: {employee.departmentId ?? "—"}</p>
+      <p className="text-xs text-muted-foreground">
+        Current department: {describeCurrentDepartment(employee.departmentId, departments, loadingOptions)}
+      </p>
 
       <div>
         <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">New department</label>
