@@ -246,12 +246,13 @@ Acceptance:
 - The secret scan runs in the workflow and passes.
 
 ## B16 — Honest docs and README refresh
-Status: Todo
+Status: Done
 Risk: Low
 Areas: docs, frontend
 Depends-on: B14
 Sources: C11, C13, C19, C23, D5, D7
 Goal: Bring the docs in line with the code. Rewrite the top of the README as a clear summary of a personal portfolio project, with a feature list, "run in a few minutes" using the fixed Docker setup, a build-status badge, and a short "design decisions" section that honestly explains trade-offs (including EF Core in the application layer). Align the coding rules, DEV-ORG version line and leave docs; remove Redis from the stack claims; mark retired documents as historical; check and correct the first-password description. Fix the two screens that show raw IDs to show names.
+Done-note: 2026-12-04 feature/b16-docs-refresh
 Acceptance:
 - (Reviewer 2026-12-02) Check the dotnet ef commands in README/CONTRIBUTING against the B14 design-time factories, and bring the stand-alone UM Host docs and settings up to date (it is not used by Docker any more).
 - (Reviewer 2026-11-24) Refresh docs/dev-org/02-system-inventory.md for private storage and the changes since B01.
@@ -367,6 +368,7 @@ Depends-on: B02
 Sources: Reviewer 2026-11-18 (B02 review)
 Goal: The dotnet-ef version is set separately in the CI workflow from the SDK and about 20 EF package references, so the .NET 10 upgrade (B21) could leave them out of step. Add a local tool manifest (`.config/dotnet-tools.json`) used by CI and developers, and note in B21 that the SDK, EF packages and tool manifest move together.
 Acceptance:
+- (Reviewer 2026-12-04, B16) The README and CONTRIBUTING say how to install dotnet-ef (the local tool manifest from this task).
 - (Reviewer 2026-11-28) Pin the SQL Server image tag (currently 2022-latest) in both CI jobs.
 - CI restores dotnet-ef from the tool manifest, not a hard-coded global install, and stays green.
 - README explains `dotnet tool restore`.
@@ -636,6 +638,8 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2026-12-04, B16) An admin action to sign everyone out (revoke all refresh tokens), because changing the signing key does not end existing sessions; document it in the README key-rotation steps.
+- (Reviewer 2026-12-04, B16) Small doc/code tidy-ups: local development has no email (say how to test invitations locally), US spellings lower down the README, and the unused Http* User Management adapters are removed or marked.
 - (Reviewer and Tester 2026-12-03, B15) Secret scan and pin follow-ups: the CI SQL Server digest is checked against compose; the pin guard finds files by pattern, not a fixed list; Dependabot groups action majors separately; the four old probe/* branches are scanned once (or deleted); the scan also reports low-entropy SQL_SA_PASSWORD values in env files and passwords in mongodb:// URIs; the .gitleaksignore comments are corrected (the old values still appear in the deny list, tests, smoke script and docs on purpose); the smoke test no longer prints the old default admin password; a real-browser upload and download is tried after the axios upgrade.
 - Test signing keys are refused outside the Testing environment; a Production start with a low-entropy key logs a warning.
 - A settings refusal under Docker does not restart in a tight loop (or the README says what to expect), proven in the smoke test.

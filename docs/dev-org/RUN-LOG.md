@@ -237,3 +237,21 @@
   - On GitHub: turn on Dependabot alerts (Settings → Code security), and optionally make "Secret scan" and "Docker build and smoke test" required checks.
   - Consider moving B22 (Node upgrade) to next in the roadmap.
   - Still open: delete the throwaway probe/* branches and pause the old "EMS daily build" scheduled task.
+
+## 2026-12-04 — B16 Honest docs and README refresh
+- Outcome: Done (2 build rounds)
+- What changed:
+  - The README now opens as a clear summary of EMS as a personal portfolio project: what it does, how to run it in a few minutes with Docker, a build-status badge (visible to you while the repository is private) and an honest "design decisions" section with the trade-offs.
+  - Docs now match the code: new employees get a 24-hour invitation and choose their own password (the old "FirstName@123" starting password is gone from every doc); leave approval is described as working, not "deferred", in the docs and on three leave screens; Redis is no longer claimed; the coding rules describe sign-in as part of the main system; the system inventory is refreshed. Six retired documents are marked as historical.
+  - The README's database commands were broken and are fixed. A permanent automatic check now runs every database command written in the docs, so they can't drift from the code again.
+  - The two transfer screens show the current department or position name (or "Not assigned") instead of a raw ID. The change-password page no longer mentions a "temporary password".
+  - Corrected a claim made after B14: changing the sign-in key does NOT sign everyone out, because sessions are renewed from the database.
+- Risk: Low (auto)
+- Tests: all six GitHub checks green, including the new docs-commands step; 119 frontend tests (15+ new for the transfer screens).
+- Reviewer: strengths — clear, honest README with every claim checked against the code. The false sign-out claim was fixed before merge. Remaining small items: an admin "sign everyone out" action and minor tidy-ups (added to B46); a dotnet-ef install step (added to B24).
+- PR: see the B16 pull request into development
+- Needs the CEO:
+  - Add six screenshots under docs/images/ (the places are marked in the README, hidden until you add them).
+  - Update the Project's own copy of DEV-ORG.md after merge (Redis removed).
+  - Important correction: changing the sign-in key does not sign anyone out. Until the "sign everyone out" action exists (B46), changing passwords is what protects accounts.
+  - Still open: change the old passwords and keys, turn on Dependabot alerts, consider moving B22 up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
