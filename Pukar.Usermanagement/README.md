@@ -42,10 +42,10 @@ Use a **dedicated** SQL Server database (`UserManagementDb`), separate from EMS 
 }
 ```
 
-Apply migrations with `EMS.API` as the startup project (the same command as the [root README](../README.md#database-migrations), which CI runs). From this folder (`Pukar.Usermanagement/`):
+Apply migrations with `EMS.API` as the startup project (the same command as the [root README](../README.md#database-migrations), which CI runs). From the repository root:
 
 ```bash
-dotnet ef database update --project Pukar.Usermanagement.Domain --startup-project ../EMS.API --context UserManagementDbContext
+dotnet ef database update --project Pukar.Usermanagement/Pukar.Usermanagement.Domain --startup-project EMS.API --context UserManagementDbContext
 ```
 
 The connection string comes from EMS.API's user secrets or the environment (`UM_CONNECTION`, or `ConnectionStrings__UserManagementDb`), or from `--connection`.

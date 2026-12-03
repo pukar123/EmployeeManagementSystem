@@ -1,15 +1,24 @@
 #!/usr/bin/env python3
 """Run every `dotnet ef` command written in the given Markdown files, exactly as written (B16).
 
-Usage: check-doc-ef-commands.py <doc.md> [<doc.md> ...]
+Usage: check-doc-ef-commands.py --tracked
+       check-doc-ef-commands.py <doc.md> [<doc.md> ...]
+
+With --tracked (what CI uses) the documents are every tracked *.md file (`git ls-files`), except:
+  * documents that carry the historical banner ("Historical — kept for reference.") or the "Optional, not done."
+    banner near the top: they describe the past and are not meant to be copied;
+  * the paths in EXCLUDED below, each with its reason.
+The script prints which files it checks and which it leaves out, and why.
 
 Keeps the documentation and CI from drifting apart: a command copied from the README or CONTRIBUTING must work.
 
 - Finds commands in fenced code blocks (PowerShell backtick and bash backslash line continuations are joined,
   `#` comments dropped) and in inline code spans. A command is any text that starts with `dotnet ef `, plus
   `dotnet build EMS.API` or `EMS.Domain` (documented as the step before a `--no-build` command).
-- Runs each one from the folder that holds the document, in the order written. Identical commands from the same
-  folder run once.
+- Runs each one as written, from the repository root (the convention for every documented command), in the order
+  written. "As written" means:
+  continuation lines are joined, the text is split like a POSIX shell would (`shlex`) and run directly on the Linux
+  runner, without a shell; nothing runs in PowerShell or on Windows. Identical commands run once.
 - Static rules, checked before anything runs (each failure is an annotation):
   * every `dotnet ef` command is complete: it names `--project` and holds no `<placeholder>`;
   * a command whose `--project` is EMS.Domain or Pukar.Usermanagement.Domain passes `--context`
@@ -32,6 +41,14 @@ import subprocess
 import sys
 
 TAIL_LINES = 25
+BANNERS = ("**Historical — kept for reference.**", "**Optional, not done.**")
+BANNER_LINES = 15
+# Path prefixes left out of --tracked, with the reason printed in the log.
+EXCLUDED = {
+    "docs/dev-org/": "dated dev-org records (B16 requirements 4.3); they record the past and are not edited",
+    "docs/employee-external-identity-key-operations.md": "operational runbook left unchanged by B16 (requirements 4.3); "
+    "its only mention is a prose example, not a full command",
+}
 MIGRATION_FOLDERS = [
     "EMS.Domain/Database/Migrations",
     "Pukar.Usermanagement/Pukar.Usermanagement.Domain/Migrations",
@@ -136,9 +153,31 @@ def restore_migration_folders(root):
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def tracked_docs(root):
+    files = subprocess.run(["git", "ls-files", "*.md"], cwd=root, capture_output=True, text=True,
+                           check=True).stdout.split()
+    docs = []
+    for path in sorted(files):
+        reason = next((why for prefix, why in EXCLUDED.items() if path == prefix or path.startswith(prefix)), None)
+        if reason is None:
+            with open(os.path.join(root, path), encoding="utf-8") as handle:
+                head = "".join(handle.readline() for _ in range(BANNER_LINES))
+            if any(banner in head for banner in BANNERS):
+                reason = "historical or not-in-use banner at the top"
+        if reason:
+            print(f"Leaving out {path}: {reason}")
+        else:
+            docs.append(path)
+    print(f"Checking {len(docs)} tracked Markdown file(s).")
+    return docs
+
+
 def main(docs):
     root = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True,
                           check=True).stdout.strip()
+    if docs == ["--tracked"]:
+        os.chdir(root)
+        docs = tracked_docs(root)
     failed = False
     plan = []
     for doc in docs:
@@ -149,7 +188,7 @@ def main(docs):
         for where, command, reason in static_errors(doc, commands):
             print(f"::error title={escape_property('Documented command rule: ' + where)}::{escape_data(command + chr(10) + reason)}")
             failed = True
-        folder = os.path.dirname(os.path.abspath(doc))
+        folder = root
         for number, command in commands:
             plan.append((doc, number, folder, command))
 

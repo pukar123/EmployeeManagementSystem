@@ -43,10 +43,10 @@ You need only [Docker Desktop](https://www.docker.com/products/docker-desktop/).
 
 Volumes, back-up and the other services: [Docker Compose](#docker-compose-one-command).
 
+<!--
 ## Screenshots
-
-_Screenshots to be added._
-
+Uncomment this section when the pictures are added under docs/images/.
+-->
 <!-- SCREENSHOT 1: docs/images/employee-directory.png — Employee directory with filters -->
 <!-- SCREENSHOT 2: docs/images/employee-profile.png — Employee profile tabs -->
 <!-- SCREENSHOT 3: docs/images/my-team-leave-approvals.png — My team dashboard with leave approvals -->
@@ -61,7 +61,7 @@ _Screenshots to be added._
 | One host, two bounded contexts, two databases | Simple to run and deploy; User Management stays separate in code and data | The boundary is enforced by architecture tests, not by a process boundary. There is no distributed transaction, so cross-database work (a new employee gets an account and an invitation) goes through an outbox in the EMS database and is eventually consistent |
 | EF Core in the Application layer | Services query with EF Core LINQ on `IBaseRepository<T>.GetQueryable()` (projections, `Include`, `AsNoTracking`) without a repository method per query | The Application layer depends on EF Core: a package reference, `IQueryable` and `IDbContextTransaction` on the repository interface, and one service that injects `AppDbContext` directly. Unit tests need EF-aware fakes (`MockQueryable.Moq`), and swapping the ORM would touch the services. `AppDbContext` and the migrations sit in `EMS.Domain`, so Domain is not persistence-free either |
 | File storage on local disk, private by default | Private folder outside `wwwroot`, downloads only through access-checked endpoints, uploads checked by file signature | The storage classes live in `EMS.API/Services`, not in Infrastructure. Local disk suits one server (named Docker volumes), not several |
-| Symmetric JWT key, in-process | One host issues and checks tokens; start-up refuses weak or example keys | Changing the key signs everyone out. There is no public key set for other services (`/.well-known/jwks.json` returns 404) |
+| Symmetric JWT key, in-process | One host issues and checks tokens; start-up refuses weak or example keys | A key change does **not** end existing sessions: it makes current access tokens invalid, but refresh tokens are stored (hashed) in the database and are not signed with the key, so the web app gets a new access token at its next request. There is no action yet to revoke every session at once. There is no public key set for other services (`/.well-known/jwks.json` returns 404) |
 | Invitation-only accounts | No predictable first password; each employee sets their own | Needs SMTP; without it (as in Docker) invitations are not delivered |
 | Tests at three levels, plus CI | Unit tests, API integration tests (in-memory and real SQL Server) and architecture rules; six required CI checks | Frontend tests are unit tests only (no component or end-to-end tests) |
 
@@ -149,7 +149,7 @@ The **ems-web** client signs in at **`/login`** and stores tokens in the browser
 - **Employees**: creating an employee queues an outbox message. User Management then creates an **inactive** account with a random, unusable password and a single-use invitation that is valid for **24 hours** (stored hashed). The email links to `/accept-invitation`, where the employee **chooses their own password** (12+ characters with upper case, lower case, digit and symbol) and the account is activated. No temporary password exists or is shown to HR. HR can resend the invitation from the employee profile's **Access** tab. Without SMTP (as in Docker) the invitation is saved as failed and HR gets an `employee.invitation.failed` notification.
 - **Admin-set passwords**: in **User management → Users** an admin can create a user with a password they type (not forced to change) or set a user's password. After an admin sets a password, the user must change it at their next sign-in (`/change-password`).
 
-**Signing key (B14).** Tokens are signed and checked with `Jwt:SigningKey` only. The API refuses to start if the key is missing, shorter than 32 characters, or an example or previously published value, or if `Jwt:SigningKeyPem` / `Jwt:SigningKeyPemFile` is set. Changing the key signs everyone out.
+**Signing key (B14).** Tokens are signed and checked with `Jwt:SigningKey` only. The API refuses to start if the key is missing, shorter than 32 characters, or an example or previously published value, or if `Jwt:SigningKeyPem` / `Jwt:SigningKeyPemFile` is set. **Changing the key does not end existing sessions.** Access tokens signed with the old key stop working, but refresh tokens are stored (hashed) in the database and do not depend on the key, so a signed-in user's web app refreshes and carries on. There is no action yet to revoke every refresh token at once, so changing a leaked key alone does not sign anyone out.
 
 ## Docker Compose (one command)
 
@@ -325,7 +325,7 @@ dotnet ef database update `
 
 **Always pass `--context`.** EF finds two contexts for these projects (`AppDbContext` in EMS.Domain and `UserManagementDbContext` through the factory in EMS.API), so a command without `--context` stops with "More than one DbContext was found" (shown by CI in B16).
 
-If the web app shows **Could not load organization** and the API logs report SQL **`Invalid column name`** (for example on `Description`, `LogoRelativePath`, or `Motto`), your database is behind the code: run the commands above so pending migrations apply. If `dotnet ef` still fails to **build** after stopping the API, build EMS.API yourself and skip the build in `dotnet ef`:
+If the web app shows an error that it could not load the organisation and the API logs report SQL **`Invalid column name`** (for example on `Description`, `LogoRelativePath`, or `Motto`), your database is behind the code: run the commands above so pending migrations apply. If `dotnet ef` still fails to **build** after stopping the API, build EMS.API yourself and skip the build in `dotnet ef`:
 
 ```bash
 dotnet build EMS.API
@@ -346,7 +346,7 @@ Design-time: both contexts are created by design-time factories, not by starting
 - With no connection string at all, each factory uses a password-less placeholder that points at no server and prints a one-line hint, so `migrations add`, `migrations list --no-connect` and `migrations has-pending-model-changes` still work; `database update` then needs a user secret, an environment variable or `--connection`.
 - User Management's own `UserManagementDbContextFactory` (in `Pukar.Usermanagement.Infrastructure`) is not the one used with `--startup-project EMS.API`.
 
-CI runs every `dotnet ef` command in this README and in CONTRIBUTING.md exactly as written (the **Documented dotnet ef commands** step), and also checks `migrations list --no-connect` for both contexts with nothing configured.
+CI runs every `dotnet ef` command in this README and the other current Markdown documents as written, from the repository root on a Linux runner (the **Documented dotnet ef commands** step; PowerShell line continuations are joined, nothing runs in PowerShell), and also checks `migrations list --no-connect` for both contexts with nothing configured.
 
 CI (**Database migrations check** job in `.github/workflows/ci.yml`) enforces two things on every push and pull request: there are **no pending model changes**, and **all EMS migrations apply cleanly to an empty SQL Server database**. If it fails:
 
@@ -385,7 +385,7 @@ npm install
 npm run dev:all
 ```
 
-`ems-web/.env.local` is optional: in `next dev` the web app calls `http://127.0.0.1:5246` (the API's `http` profile) when `NEXT_PUBLIC_EMS_API_BASE_URL` is not set. To use another address, create `ems-web/.env.local` with, for example, `NEXT_PUBLIC_EMS_API_BASE_URL=http://127.0.0.1:5246`. On first launch with an empty `org.Organizations` table, the web app prompts for **organization setup** at `/setup` before the main navigation is available. The API enforces **at most one** organization per database on create.
+`ems-web/.env.local` is optional: in `next dev` the web app calls `http://127.0.0.1:5246` (the API's `http` profile) when `NEXT_PUBLIC_EMS_API_BASE_URL` is not set. To use another address, create `ems-web/.env.local` with, for example, `NEXT_PUBLIC_EMS_API_BASE_URL=http://127.0.0.1:5246`. On first launch with an empty `org.Organizations` table, the web app prompts for **organisation set-up** at `/setup` before the main navigation is available. The API enforces **at most one** organisation per database on create.
 
 | npm script (from **solution root** or **`ems-web`**) | What it runs |
 |------------------------------------------------------|----------------|
@@ -424,7 +424,7 @@ The full list is in the OpenAPI document (`/openapi/v1.json`, Development). The 
 | Auth, users, roles | `/api/auth/*` (sign-in, refresh, password reset), User Management user, role and invitation endpoints, `/api/RoleKeyPermissions`, `/api/RoleKeyCapabilities` |
 | Notifications | `GET /api/Notifications`, `GET /api/Notifications/unread-count`, `POST /api/Notifications/{id}/read`, `POST /api/Notifications/read-all` — see [docs/notifications.md](docs/notifications.md) |
 
-**Employees** may reference an optional **`jobPositionId`** (nullable) pointing at a row in **`org.JobPositions`**. Job positions are scoped per organization (`organizationId` on create; title and optional code are unique within the org). This replaces an older two-level Role/Job model so the name **JobPosition** stays distinct from application **user roles** (e.g. identity/authorization).
+**Employees** may reference an optional **`jobPositionId`** (nullable) pointing at a row in **`org.JobPositions`**. Job positions are scoped per organisation (`organizationId` on create; title and optional code are unique within the organisation). This replaces an older two-level Role/Job model so the name **JobPosition** stays distinct from application **user roles** (e.g. identity and authorisation).
 
 **Health:** `GET /health` (includes both databases; MongoDB when `MongoLogs` is configured).
 

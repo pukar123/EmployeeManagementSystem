@@ -85,9 +85,24 @@ describe("option labels", () => {
 });
 
 describe("transfer form source", () => {
-  it.each(["DepartmentTransferForm.tsx", "PositionTransferForm.tsx"])("%s shows no department or position ID", (file) => {
+  const forms = [
+    { file: "DepartmentTransferForm.tsx", field: "departmentId", allowed: ["newDepartmentId: employee.departmentId ??", "describeCurrentDepartment(employee.departmentId,"] },
+    { file: "PositionTransferForm.tsx", field: "jobPositionId", allowed: ["newJobPositionId: employee.jobPositionId ??", "describeCurrentPosition(employee.jobPositionId,"] },
+  ];
+
+  it.each(forms)("$file shows no department or position ID label", ({ file }) => {
     const source = readFileSync(path.resolve(__dirname, "../components", file), "utf8");
     expect(source).not.toMatch(/department ID/i);
     expect(source).not.toMatch(/position ID/i);
+  });
+
+  it.each(forms)("$file uses the raw ID only as the form default and in the label helper", ({ file, field, allowed }) => {
+    let source = readFileSync(path.resolve(__dirname, "../components", file), "utf8");
+    for (const use of allowed) {
+      expect(source).toContain(use);
+      source = source.split(use).join("");
+    }
+    // Any other use (for example `{employee.departmentId}` rendered under another label) fails here.
+    expect(source).not.toMatch(new RegExp(`\\.${field}\\b`));
   });
 });

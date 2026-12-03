@@ -90,7 +90,7 @@ All routes require `Authorization: Bearer <token>`.
 
 - Table: `ntf.Notifications`
 - Migration: `AddNotificationCenterModule`
-- Apply: `dotnet ef database update --project EMS.Domain --startup-project EMS.API`
+- Apply: `dotnet ef database update --project EMS.Domain --startup-project EMS.API --context AppDbContext` (see the README, [Database migrations](../README.md#database-migrations))
 
 ## Frontend integration (`ems-web`)
 
