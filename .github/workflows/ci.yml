@@ -396,6 +396,19 @@ jobs:
 
           exit $failed
 
+      # B16: every `dotnet ef` command written in README.md, CONTRIBUTING.md and Pukar.Usermanagement/README.md is run
+      # exactly as written, from the document's folder, so the docs and CI cannot drift apart. The connection strings
+      # come from environment variables, as they would from a developer's user secrets, and point at two more
+      # throwaway databases; `migrations add` files are removed again after each command. The script also fails a
+      # command on an EMS or UM Domain project without --context, or a --no-build command with no EMS.API build first.
+      - name: Documented dotnet ef commands
+        working-directory: ${{ github.workspace }}
+        run: |
+          export ConnectionStrings__DefaultConnection="Server=localhost,1433;Database=EMS_CI_Docs;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
+          export ConnectionStrings__UserManagementDb="Server=localhost,1433;Database=UM_CI_Docs;User Id=sa;Password=$MSSQL_SA_PASSWORD;TrustServerCertificate=True"
+          unset UM_CONNECTION
+          python3 .github/scripts/check-doc-ef-commands.py README.md CONTRIBUTING.md Pukar.Usermanagement/README.md
+
   sqlserver-tests:
     name: SQL Server integration tests
     runs-on: ubuntu-latest
