@@ -132,7 +132,7 @@ export function LeaveSection({
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold text-foreground">{title}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Self-service leave requests (workflow deferred).</p>
+        <p className="mt-1 text-sm text-muted-foreground">Request leave and track approvals.</p>
       </div>
 
       <div className={`grid gap-4 ${isPortalSelf || !canManageOthers ? "md:grid-cols-2" : "md:grid-cols-3"}`}>

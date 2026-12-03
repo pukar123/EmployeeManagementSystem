@@ -1,6 +1,6 @@
 # EMS Web — Frontend documentation
 
-This document describes the **Next.js** client in `ems-web`: architecture, configuration, and how it connects to **two independent APIs** — **EMS.API** and **Pukar.Usermanagement.Host**. For backend domains, migrations, and Docker infrastructure, see the [repository root README](../../README.md) and [ems-um-http-integration.md](../../docs/ems-um-http-integration.md).
+This document describes the **Next.js** client in `ems-web`: architecture, configuration, and how it connects to its single API host, **EMS.API** (User Management — sign-in, users, roles, invitations — runs inside the same host). For backend domains, migrations, and Docker infrastructure, see the [repository root README](../../README.md) and [docs/architecture.md](../../docs/architecture.md).
 
 ---
 
@@ -95,7 +95,6 @@ ems-web/
 │       ├── api/              http-client, error helpers
 │       ├── components/       Button, Modal, Spinner
 │       └── utils/            cn(), etc.
-├── .env.example
 ├── Dockerfile
 ├── next.config.ts
 ├── package.json
@@ -106,14 +105,16 @@ When you add another bounded context (e.g. departments), add `src/features/depar
 
 ---
 
-## 6. Dual HTTP clients
+## 6. HTTP clients (one API host)
+
+Both clients call the **EMS.API** origin. The second one is kept so existing imports keep working; it only points elsewhere if the deprecated `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` is set.
 
 | Client | Env | Owns |
 |--------|-----|------|
 | `emsHttpClient` | `NEXT_PUBLIC_EMS_API_BASE_URL` | Employees, directory/profile, departments, positions, sites, attendance, shifts, leave, tasks, EMS menus/capabilities, employee↔user orchestration (invite send/list/revoke, link-user, role sync) |
-| `userManagementHttpClient` | `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` | Login, refresh, logout/revoke, change password, invitation **acceptance**, users, roles, user-role administration |
+| `userManagementHttpClient` (deprecated) | Same EMS origin; `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` only as a temporary fallback | Login, refresh, logout/revoke, change password, invitation **acceptance**, users, roles, user-role administration |
 
-Token renewal always calls User Management `POST /api/auth/refresh`, then retries the failed request on the **original** client (EMS or UM).
+Token renewal calls `POST /api/auth/refresh` (on EMS.API), then retries the failed request on the **original** client.
 
 ### Availability states
 
@@ -132,16 +133,16 @@ Token renewal always calls User Management `POST /api/auth/refresh`, then retrie
 
 ## 7. Environment variables
 
-### Local development (`.env.local`)
+### Local development (`.env.local`, optional)
 
-Copy `.env.example` to `.env.local` (gitignored).
+There is no example env file in `ems-web`; create `.env.local` (gitignored) only if you need a value other than the default.
 
 | Variable | Required | Description |
 |----------|----------|-------------|
-| `NEXT_PUBLIC_EMS_API_BASE_URL` | Yes | EMS.API origin, **no trailing slash** (e.g. `http://localhost:5246`). |
-| `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` | Yes | User Management Host origin (e.g. `http://localhost:5137`). |
+| `NEXT_PUBLIC_EMS_API_BASE_URL` | No | EMS.API origin, **no trailing slash**. In `next dev`, unset means `http://127.0.0.1:5246` (the API's `http` profile). In a production build, empty means same origin through the Next.js rewrites. |
+| `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` | No (deprecated) | Temporary fallback only; when unset, User Management calls also go to the EMS.API origin. |
 
-Legacy aliases `NEXT_PUBLIC_API_BASE_URL` and `NEXT_PUBLIC_UM_API_BASE_URL` are still read as fallbacks.
+Legacy aliases `NEXT_PUBLIC_API_BASE_URL` (for the EMS origin) and `NEXT_PUBLIC_UM_API_BASE_URL` are still read as fallbacks.
 
 The app loads the current organization from **EMS** `GET /api/Organizations` (single-tenant: first row). If none exists, the UI routes to **`/setup`**.
 
@@ -162,13 +163,12 @@ The **`ems-web`** image takes two **build arguments** (B14), both fixed when `ne
 
 ## 8. Running locally (recommended for development)
 
-1. Start **User Management Host** and **EMS.API** (and SQL/Mongo/Redis). Prefer `npm run dev:all` from `ems-web`.
-2. Ensure **CORS** on both APIs allows `http://localhost:3000`.
-3. In `ems-web`:
+1. Have SQL Server running (MongoDB is optional) and EMS.API's user secrets set (see the [root README](../../README.md#local-development)).
+2. EMS.API's CORS allows `http://localhost:3000` in Development by default.
+3. In `ems-web` (`dev:all` builds and runs EMS.API and `next dev`; `.env.local` is optional):
 
 ```bash
 npm install
-cp .env.example .env.local   # set both API origins
 npm run dev:all
 ```
 
@@ -195,7 +195,7 @@ Services (every port is bound to `127.0.0.1`, so only this machine can reach the
 | `ems-api` | 5246 | EMS.API, including sign-in and User Management (in-process) |
 | `ems-web` | 3000 | Next.js UI; open `http://127.0.0.1:3000` |
 
-There is no User Management host (port 5137) in Docker.
+There is no separate User Management host in Docker.
 
 - **Same origin.** The browser only calls `http://127.0.0.1:3000`. Next.js forwards `/api/*` and `/attachments/*` to `http://ems-api:8080` (see the build arguments above).
 - **Uploads.** Next.js buffers a forwarded request body only up to `experimental.proxyClientMaxBodySize` (default 10 MB) and silently cuts off the rest. `next.config.ts` sets it to `16mb`, above the API's 16 MiB upload request limit, so a 15 MB document reaches the API whole. CI uploads a 15 MB PDF through the web app to prove it.
@@ -251,7 +251,7 @@ npm run test
 npm run build
 ```
 
-`npm run test` asserts authentication, users, roles, password, and invitation-acceptance traffic never targets EMS.API. `npm run build` must succeed before relying on the Docker image.
+`npm run test` runs the Vitest unit tests (`src/**/*.test.ts`, node environment). Among them, `api-routing.test.ts` sets two different test origins (`http://ems.test`, `http://um.test` in `vitest.config.ts`) and checks which client each auth, user, role, password and invitation call uses; this only proves the deprecated split when both variables are set — in real use every call goes to EMS.API. `npm run build` must succeed before relying on the Docker image.
 
 ---
 
@@ -260,11 +260,11 @@ npm run build
 | Symptom | Likely cause | What to try |
 |---------|----------------|-------------|
 | Overlay: “Error evaluating Node.js code” / `globals.css` | Tailwind v4 native binary missing (`@tailwindcss/oxide`) | Remove `node_modules` and `package-lock.json`, `npm install`, then `npm run build` again. |
-| Network / CORS errors | API down or wrong public base URLs | Confirm both EMS and UM origins in browser devtools; ensure CORS on **both** hosts includes `http://localhost:3000`. |
-| “User Management unavailable” on login | UM Host down or wrong `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` | Start UM (`npm run dev:um`) and verify port `5137`. |
+| Network / CORS errors | API down or wrong public base URL | Confirm the EMS.API origin in browser devtools; ensure EMS.API's CORS includes `http://localhost:3000`. |
+| “User Management unavailable” on login | EMS.API down, or the deprecated `NEXT_PUBLIC_USER_MANAGEMENT_API_BASE_URL` set to a wrong address | Start EMS.API (`npm run dev:api`), verify port `5246`, and remove the deprecated variable. |
 | “EMS unavailable” after login | EMS.API down or wrong `NEXT_PUBLIC_EMS_API_BASE_URL` | Start EMS (`npm run dev:api`) and verify port `5246`. |
-| “Identity operation pending” | EMS cannot reach UM for invite/link/role sync | Check EMS `UserManagementApi:BaseUrl` and UM health. |
-| `401` / authentication expired | Refresh token invalid or UM refresh failed | Sign in again; confirm UM refresh endpoint. |
+| “Identity operation pending” | EMS.API answered `503` `user_management_unavailable` for invite/link/role sync | Check the EMS.API logs and `GET /health` (User Management runs in the same host). |
+| `401` / authentication expired | Refresh token invalid or refresh failed | Sign in again. |
 | Docker web image stale env | `NEXT_PUBLIC_*` and `EMS_API_INTERNAL_URL` are fixed at **build** | Rebuild image: `docker compose build --no-cache ems-web`. |
 | Docker upload over 10 MB arrives cut off | An image built before `proxyClientMaxBodySize` was set | Rebuild `ems-web`. |
 
@@ -283,7 +283,7 @@ npm run build
 ## 16. Conventions checklist (new feature)
 
 1. Add **types** under `features/<name>/types/`.
-2. Add **service** functions using **`emsHttpClient`** (EMS domain) or **`userManagementHttpClient`** (identity/admin). Never send auth/users/roles/password/invitation-accept to EMS.
+2. Add **service** functions using **`emsHttpClient`** (EMS domain) or **`userManagementHttpClient`** (identity/admin). Keep auth/users/roles/password/invitation-accept calls on `userManagementHttpClient` (it resolves to EMS.API).
 3. Add **query keys** and **hooks** (`useQuery` / `useMutation`).
 4. Add **components**; wire **pages** under `src/app/`. Prefer `ApiAvailabilityAlert` for load failures.
 5. Keep **env-specific** URLs in `.env.local` / Compose build args, not hard-coded in components.

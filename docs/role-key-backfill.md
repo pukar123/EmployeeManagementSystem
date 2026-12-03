@@ -1,5 +1,7 @@
 # Role-Key Permission Backfill
 
+> **Historical — kept for reference.** This describes how EMS worked before migration `20260415121808_RemoveLegacyRolePermissions` removed the legacy `ems.RolePermissions` table; `scripts/backfill-role-key-permissions.sql` belongs to this runbook and is kept with it. It does not describe the current system. Current: [ARCHITECTURE_AND_PATTERNS.md](ARCHITECTURE_AND_PATTERNS.md).
+
 This runbook migrates legacy role-id permissions in `ems.RolePermissions` into the new role-key model `ems.RoleKeyPermissions`.
 
 For `org.PositionRoles` / `org.EmployeeRoleAssignments` numeric `RoleKey` values (former `RoleId`), use `tools/UmDbSplitMigrator` (`apply` mode) as part of the [database split cutover](ems-um-db-split-cutover.md). That path maps IDs to `um.Roles.NormalizedName` and keeps a rollback snapshot.

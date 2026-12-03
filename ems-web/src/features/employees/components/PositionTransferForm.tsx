@@ -11,6 +11,7 @@ import {
   positionTransferSchema,
   type PositionTransferValues,
 } from "../types/employee-transfer.schema";
+import { describeCurrentPosition, formatPositionLabel } from "../utils/transferLabels";
 
 type PositionTransferFormProps = {
   employee: Employee;
@@ -22,10 +23,6 @@ type PositionTransferFormProps = {
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 dark:bg-card dark:text-foreground";
-
-function formatPositionLabel(j: JobPosition): string {
-  return j.code ? `${j.title} (${j.code})` : j.title;
-}
 
 export function PositionTransferForm({
   employee,
@@ -55,7 +52,9 @@ export function PositionTransferForm({
       onSubmit={form.handleSubmit(async (values) => onSubmit(values))}
     >
       <h3 className="text-sm font-semibold text-foreground">Position Transfer</h3>
-      <p className="text-xs text-muted-foreground">Current position ID: {employee.jobPositionId ?? "—"}</p>
+      <p className="text-xs text-muted-foreground">
+        Current position: {describeCurrentPosition(employee.jobPositionId, positions, loadingOptions)}
+      </p>
 
       <div>
         <label className="block text-xs font-medium uppercase tracking-wide text-muted-foreground">New position</label>

@@ -1,6 +1,7 @@
 # 02 — EMS System Capability Inventory (System Analyst)
 
 Run: 20261115-2230-EMS-strategy · Date: 15 November 2026 · Source: read-only working copy `/home/claude/work/ems` (HEAD `e053772 impl`, which carries the manager leave approval change; the local branch is named `master`).
+Refreshed 3 December 2026 (B16) against `development` after B15. Stale statements are struck through and corrected in place, each ending with the task that fixed it.
 Scope: what EMS does today, taken from the code. EMS is a personal portfolio project. All paths below are relative to the repo root.
 
 Maturity key: **Complete**: the end-to-end flow works through the UI with server-side rules. **Partial**: works, but there are clear gaps such as API-only pieces, missing authorisation or missing UI. **Stub**: placeholder or scaffold only.
@@ -14,11 +15,13 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 | Backend: ASP.NET Core **net9.0**, a single host `EMS.API` with User Management (UM) running in-process | `EMS.API/EMS.API.csproj`, `README.md` "Single-host architecture" |
 | Two SQL Server databases: `EMSDevDB` (`AppDbContext`) and `UserManagementDb` | `README.md`, `docker-compose.yml` |
 | Onion layers: Domain / Application / Infrastructure / API, enforced by architecture tests | `EMS.ArchitectureTests/UserManagementBoundaryTests.cs` |
-| 33 EMS migrations (Mar–Nov 2026). The latest is `20261115100000_AddLeaveRequestDecisionFields`, which was hand-written and has no `.Designer.cs`, although its `[Migration]` attribute is present | `EMS.Domain/Database/Migrations/` |
+| ~~33 EMS migrations (Mar–Nov 2026). The latest is `20261115100000_AddLeaveRequestDecisionFields`, which was hand-written and has no `.Designer.cs`, although its `[Migration]` attribute is present~~ **Now:** 34 EMS migrations (counted by CI in B16); the latest is `20261129120000_AddLeaveAccrualRunsAndLeaveBalanceRowVersion`; the Designer was repaired and CI checks pending model changes and history (fixed in B01, B02) | `EMS.Domain/Database/Migrations/` |
 | 34 EMS controllers, about 150 EMS endpoints, plus about 35 UM endpoints | `EMS.API/Controllers/`, `Pukar.Usermanagement/Pukar.Usermanagement.API/Controllers/` |
-| Frontend: Next.js 16.2 / React 19, React Query, Zustand, react-hook-form + zod, shadcn, react-big-calendar | `ems-web/package.json` |
+| Frontend: ~~Next.js 16.2~~ Next.js 16.4.6 (fixed in B15) / React 19, React Query, Zustand, react-hook-form + zod, shadcn, react-big-calendar | `ems-web/package.json` |
 | 33 App Router pages and 20 feature folders | `ems-web/src/app/**/page.tsx`, `ems-web/src/features/*` |
 | Global auth: every controller requires an authenticated user through a global `AuthorizeFilter`. There is also an `AdminAccess` policy | `EMS.API/Program.cs:108`, `EMS.API/Auth/UserManagementJwtExtensions.cs:73` |
+
+Not changed by B01–B15: accrual and year-reset still have no screen or scheduler; audit trail has no read endpoint.
 
 ---
 
@@ -83,13 +86,13 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 
 ### 1.4 Documents
 **Exists**
-- Document types, plus employee document upload, edit, delete and download (PDF, Word, images; 16 MB limit). Files are stored under `wwwroot/attachments/Employee/{id}/Documents/{guid}`, linked through the `EmployeeDocument` table.
+- ~~Document types, plus employee document upload, edit, delete and download (PDF, Word, images; 16 MB limit). Files are stored under `wwwroot/attachments/Employee/{id}/Documents/{guid}`, linked through the `EmployeeDocument` table.~~ **Now:** Files are stored privately under `Storage:PrivateRoot` as `Employee/{id}/Documents/...`, downloaded only through the authorised `GET /api/Documents/{id}/file`, and responses return a `downloadUrl`; uploads are PDF, `.docx`, PNG or JPEG up to 15 MB, checked by file signature with the extension set by the server. (fixed in B08, B09, B10)
 - Issue and expiry dates, with `DocumentExpiryNotificationWorker` sending in-app reminders at set thresholds.
 - UI: the documents section on the employee profile (`features/documents/components/*`).
 
 **Gaps / risks**
 - `DocumentService.cs` has **no access checks**, so any authenticated user can list or download any employee's documents by ID.
-- Files sit under `wwwroot` with `app.UseStaticFiles()` placed **before** `UseAuthentication` (`Program.cs:268-273`). Employee documents and leave attachments can therefore be fetched **anonymously** by anyone who has the URL. GUID file names are the only protection.
+- ~~Files sit under `wwwroot` with `app.UseStaticFiles()` placed **before** `UseAuthentication` (`Program.cs:268-273`). Employee documents and leave attachments can therefore be fetched **anonymously** by anyone who has the URL. GUID file names are the only protection.~~ **Now:** Private files are outside `wwwroot`; static files serve only `/attachments/Organization` (logos). Document access is checked per employee and listing every document is admin only and paged. (fixed in B08, B09)
 - `DocumentType` is global (no organisation) and there is no CRUD for types.
 - There is no document management page outside the employee profile.
 
@@ -104,7 +107,7 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 - UI: `/attendance`, `/attendance/reports`, `/attendance/analytics`.
 
 **Gaps / risks**
-- **No authorisation at all.** `AttendanceController` is authenticate-only and `CheckInRequestModel` takes any `EmployeeId`, so a user can clock in, clock out or enter manual time for anyone and read anyone's reports.
+- ~~**No authorisation at all.** `AttendanceController` is authenticate-only and `CheckInRequestModel` takes any `EmployeeId`, so a user can clock in, clock out or enter manual time for anyone and read anyone's reports.~~ **Now:** Self actions use the signed-in user; acting for others, manual entry and organisation reports need attendance-admin; managers see their direct reports. (fixed in B07)
 - The UI is admin-style: it uses an employee picker (`AttendanceSection.tsx:35-40`) rather than "me".
 - Attendance does not link to Shifts.
 - No timesheet approval and no overtime or penalty calculation.
@@ -134,7 +137,7 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 - **Leave types** per organisation (days or hours, requires-attachment flag). CRUD API and UI at `/leave/admin/settings` (`LeaveSettingsSection.tsx`).
 - **Policy rules**: accrual rate per period, frequency (Monthly/PayCycle/Yearly), maximum carry-forward, proration, effective dates (`LeavePolicyRule.cs`).
 - **Balances** with opening, accrued, used, adjusted and carry-forward components.
-- **Requests**: create, update (`ModifiedPending`) and cancel, with balance-sufficiency and overlap validation. Attachments go under `wwwroot/attachments/Leave/`.
+- ~~**Requests**: create, update (`ModifiedPending`) and cancel, with balance-sufficiency and overlap validation. Attachments go under `wwwroot/attachments/Leave/`.~~ **Now:** Attachments are stored privately under `Leave/{leaveRequestId}/` in the private root. (fixed in B08)
 - **Manager approval workflow (new)**: `POST /api/LeaveRequests/{id}/approve|reject` and `GET /api/Manager/leave-approvals`, handled by `LeaveApprovalService.cs` and `LeaveApprovalAccessService.cs`.
   - The approver must be the direct manager (`Employee.ManagerId`) or a leave admin (`leave.admin` menu or the ADMIN role).
   - Self-approval is blocked and the reviewer must have a linked employee record.
@@ -155,13 +158,13 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 - Admins can approve through the API, but there is **no admin approval queue** in the UI. The only queue is the manager's direct-reports list.
 
 **Defects / risks found**
-- **Year-reset double-counts carry-forward.** `LeaveAccrualService.cs:137-140` sets both `OpeningBalance = carryForward` and `CarryForwardAmount = carryForward`. The available-balance formula adds both (`LeaveApprovalService.cs:226-231`), so after a reset the available balance is 2 × the carried amount.
-- **Accrual is not idempotent.** Running it twice for the same period adds the accrual twice (`LeaveAccrualService.cs:84`), because no last-accrued-period is stored.
+- ~~**Year-reset double-counts carry-forward.** `LeaveAccrualService.cs:137-140` sets both `OpeningBalance = carryForward` and `CarryForwardAmount = carryForward`. The available-balance formula adds both (`LeaveApprovalService.cs:226-231`), so after a reset the available balance is 2 × the carried amount.~~ **Now:** The year reset no longer double-counts carry-forward. (fixed in B11)
+- ~~**Accrual is not idempotent.** Running it twice for the same period adds the accrual twice (`LeaveAccrualService.cs:84`), because no last-accrued-period is stored.~~ **Now:** Accrual and reset runs are recorded in `org.LeaveAccrualRuns`, so a second run for the same period changes nothing; leave balances have a `RowVersion` and a collision answers 409. (fixed in B12)
 - Proration always uses calendar days in the month, whatever the frequency is.
 - `RequestedAmount` is supplied by the client. Nothing calculates working days or public holidays, and there is no part-day logic.
 - There is no balance adjustment or opening-balance endpoint, so balances can come only from accrual runs.
-- Leave types, policy rules, accrual, year-reset and bulk import have **no role checks**. `LeaveTypeService`, `LeavePolicyRuleService`, `LeaveAccrualService` and `LeaveImportService` have none, so any authenticated user can run accrual or edit policies.
-- Docs are out of date. `docs/leave_non_workflow_contract.md` and `docs/leave_release_checklist.md` still say "approval workflow deferred", and the `/leave/admin` subtitle reads "Policy and import operations (workflow deferred)." (`LeaveAdminSection.tsx:145`).
+- ~~Leave types, policy rules, accrual, year-reset and bulk import have **no role checks**. `LeaveTypeService`, `LeavePolicyRuleService`, `LeaveAccrualService` and `LeaveImportService` have none, so any authenticated user can run accrual or edit policies.~~ **Now:** Leave types, policy rules, accrual, year reset and imports are leave-admin only; the leave access leak is closed. (fixed in B04, B06)
+- ~~Docs are out of date. `docs/leave_non_workflow_contract.md` and `docs/leave_release_checklist.md` still say "approval workflow deferred", and the `/leave/admin` subtitle reads "Policy and import operations (workflow deferred)." (`LeaveAdminSection.tsx:145`).~~ **Now:** The leave docs and the leave screens no longer say approval is deferred. (fixed in B16)
 
 **Maturity:** Partial. The request and approval path is close to Complete. Accrual and policy administration are API-level and have bugs.
 **Tests:** `LeaveTypeServiceTests`, `LeavePolicyRuleServiceTests`, `LeaveRequestServiceTests`, `Leave/LeaveApprovalServiceTests` (384 lines) and `Leave/LeaveApprovalAccessServiceTests`. **No tests** for accrual, year-reset or import.
@@ -239,9 +242,9 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 - New users must change their password on first login.
 
 **Risks**
-- `/api/auth/register` is `[AllowAnonymous]` with no configuration gate (`AuthController.cs:22-24`), so anyone can self-register.
-- No login lockout or rate limiting. Only the service-token endpoint is rate-limited (`ServiceAuthService.cs`).
-- The initial password is predictable (`FirstName@123`, `docs/architecture.md` "Recent EMS changes").
+- ~~`/api/auth/register` is `[AllowAnonymous]` with no configuration gate (`AuthController.cs:22-24`), so anyone can self-register.~~ **Now:** Self-registration is off by default (`Registration:AllowSelfRegistration`, 404 `registration_disabled`). (fixed in B05)
+- ~~No login lockout or rate limiting. Only the service-token endpoint is rate-limited (`ServiceAuthService.cs`).~~ **Now:** Sign-in, refresh, password recovery and invitation acceptance are rate limited, and there is a progressive account lockout. (fixed in B05, B13)
+- ~~The initial password is predictable (`FirstName@123`, `docs/architecture.md` "Recent EMS changes").~~ **Now:** No predictable password: employees get an inactive account with a random, unusable password and a 24-hour single-use invitation, and set their own password. (fixed before B16; confirmed in B16)
 - No MFA.
 
 **Maturity:** Complete for basic auth.
@@ -295,21 +298,21 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 - `EMS.Infrastructure/Class1.cs`.
 - `EMS.Application.UnitTests/UnitTest1.cs` (`Assert.Pass`).
 - `EMS.API.IntegrationTests/EmployeeAccessIntegrationTests.cs` has 1 placeholder test (`Assert.That(true)`), so **there are no real EMS API integration tests**.
-- `README.md` "Tests" section says no tests exist, which is out of date.
+- ~~`README.md` "Tests" section says no tests exist, which is out of date.~~ **Now:** The README has a "Tests and CI" section. (fixed in B16)
 
 ---
 
 ## 2. Deployment and operations
 | Capability | State | Evidence |
 |---|---|---|
-| Docker Compose: SQL Server 2022, Mongo 7, Redis 7.2, mongo-express, ems-api, ems-web | Present (dev-oriented: `ASPNETCORE_ENVIRONMENT=Development`, mongo-express with `ME_CONFIG_BASICAUTH=false`) | `docker-compose.yml`, `EMS.API/Dockerfile(.compose)`, `ems-web/Dockerfile`, `start-ems-docker.bat` |
+| Docker Compose: SQL Server 2022, Mongo 7, mongo-express (only with `--profile tools`), ems-api, ems-web | ~~Present (dev-oriented: `ASPNETCORE_ENVIRONMENT=Development`, mongo-express with `ME_CONFIG_BASICAUTH=false`); Redis 7.2~~ **Now:** no Redis; `Docker` environment, every port on 127.0.0.1, non-root containers, Mongo Express only with `--profile tools` and a password, secrets from `.env` (fixed in B14) | `docker-compose.yml`, `EMS.API/Dockerfile`, `ems-web/Dockerfile`, `start-ems-docker.bat` |
 | Health checks: `/health` and `/health/ready` covering the EMS database, UM database, role-key migration and Mongo (optional) | Present | `EMS.API/Program.cs:209-279` |
 | Logging: Serilog with request logging, Mongo sink (optional) and correlation-ID middleware | Present | `Program.cs:49-56,248-250`, `Middleware/CorrelationIdMiddleware.cs` |
-| **Redis** | **Provisioned but not used.** No cache or `IDistributedCache` usage anywhere in the code, only a connection string | grep of `*.cs` |
+| **Redis** | ~~**Provisioned but not used.** No cache or `IDistributedCache` usage anywhere in the code, only a connection string~~ **Now:** removed (no package, no compose service, no connection string) (fixed in B14) | grep of `*.cs` |
 | Secrets via `.env`, with required-variable guards in compose and production CORS validation | Present | `docker-compose.yml`, `Program.cs:60-81` |
 | OpenAPI | Development only, no Swagger UI | `Program.cs:245` |
-| CI/CD | **None** (no `.github/`, no pipeline files) | — |
-| File storage | Local disk under `wwwroot/attachments`, so it does not scale horizontally and is publicly served (see 1.4) | `EMS.API/Services/Local*Storage.cs` |
+| CI/CD | ~~**None** (no `.github/`, no pipeline files)~~ **Now:** a GitHub Actions workflow with six required checks; Dependabot and pinned actions and images (fixed in B01, B14, B15) | `.github/workflows/ci.yml`, `.github/dependabot.yml` |
+| File storage | ~~Local disk under `wwwroot/attachments`, so it does not scale horizontally and is publicly served (see 1.4)~~ **Now:** local disk, private root for documents and leave attachments (authorised download only), logos public; Docker uses the named volumes `ems-private-files` and `ems-logo-files`. Still local disk, so one server only (fixed in B08, B14) | `EMS.API/Services/Local*Storage.cs` |
 | Migrations | Manual `dotnet ef`. A gated destructive migration `RemoveLegacyUserManagementTables` exists | `README.md` |
 
 ## 3. Multi-tenancy
@@ -333,7 +336,7 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 | Public holidays and working days | None. Leave amounts are entered by the user |
 | Awards, pay rates, overtime and penalties | None |
 | Employee records (Fair Work Regulations 3.31–3.44: pay, hours, leave, super records, kept 7 years) | Partial. There are leave and attendance records, but no pay or super data. The retention policy is generic `RetentionDays` (an organisation setting, not a 7-year default), and **no purge or anonymise job** acts on `RetentionUntilUtc` |
-| Privacy Act / APPs (personal information security) | Risks: documents and attachments can be served anonymously, document and attendance endpoints have no access checks, and the audit log stores full old/new JSON |
+| Privacy Act / APPs (personal information security) | Risks: ~~documents and attachments can be served anonymously, document and attendance endpoints have no access checks~~ **Now:** private storage and access checks (fixed in B07, B08, B09); still open: the audit log stores full old/new JSON |
 | Time zone | `Australia/Sydney` default for business dates only. Attendance and shifts are stored in UTC, with no per-site time zone |
 | Spelling | The code and UI use US "organization" (identifiers); the UI copy is mixed |
 
@@ -361,9 +364,9 @@ Maturity key: **Complete**: the end-to-end flow works through the UI with server
 | Reporting / exports | Partial | Partial | None |
 
 ## 7. Top findings for strategy
-1. **Security and authorisation gaps are the biggest risk.** Many controllers have no authorisation beyond sign-in: Attendance, Documents, Menus, Leave operations, and the org-structure controllers. Uploaded files are publicly served. Anonymous self-registration is open.
+1. **Security and authorisation gaps are the biggest risk.** Many controllers have no authorisation beyond sign-in: ~~Attendance, Documents,~~ Menus, ~~Leave operations,~~ and the org-structure controllers. ~~Uploaded files are publicly served. Anonymous self-registration is open.~~ **Now:** attendance (fixed in B07), documents and private files (fixed in B08, B09), leave operations (fixed in B04) and self-registration (fixed in B05).
 2. **Leave balance defects**: year-reset double-counts carry-forward, and accrual is not idempotent. Both fall in a DEV-ORG high-risk area (leave balances).
 3. **API-only features need UI or a schedule**: policy rules, accrual and year-reset, Locations, site assignment, the audit trail, and cutover/telemetry.
-4. **The test pyramid is uneven.** There are 93 EMS unit tests, focused on Employees, Leave and Manager. EMS API integration tests are zero (placeholder only), and there is no CI.
-5. **Docs are out of date**: the leave docs say the workflow is deferred, and the README says there are no tests.
-6. **Redis is unused.** It is either a removal candidate or a planned caching layer.
+4. **The test pyramid is uneven.** There are 93 EMS unit tests, focused on Employees, Leave and Manager. ~~EMS API integration tests are zero (placeholder only), and there is no CI.~~ **Now:** `EMS.API.IntegrationTests` has access cases and a `SqlServer` category (fixed in B03, B27), and CI runs on every push (fixed in B01).
+5. ~~**Docs are out of date**: the leave docs say the workflow is deferred, and the README says there are no tests.~~ **Now:** leave docs and README corrected (fixed in B16).
+6. ~~**Redis is unused.** It is either a removal candidate or a planned caching layer.~~ **Now:** Redis removed (fixed in B14).

@@ -1,6 +1,6 @@
-# Leave Management Release Checklist (Workflow Deferred)
+# Leave release checklist
 
-Use this checklist before releasing the non-workflow leave module.
+Use this checklist before releasing the leave module (requests, approval, balances, accrual and imports). The file name is kept so older links keep working.
 
 ## Backend
 
@@ -14,6 +14,10 @@ Use this checklist before releasing the non-workflow leave module.
 - [x] Leave type CRUD works.
 - [x] Leave policy rule CRUD works.
 - [x] Leave request create/update/cancel works.
+- [x] Approve and reject work for a leave admin and for the employee's current direct manager; a reviewer cannot decide their own request (`LeaveApprovalAccessServiceTests`, `LeaveApprovalServiceTests`, `LeaveAccessTests`).
+- [x] Approval re-checks and deducts the balance (`B27_04_ApproveWithoutAClash_Returns200_AndDeductsTheBalance`).
+- [x] Cancelling approved leave gives the balance back (`CancelAsync_RestoresUsedBalance_WhenRequestWasApproved`).
+- [x] **My team** shows the manager's pending approvals (`GET /api/Manager/leave-approvals`).
 - [x] Leave balance validation blocks insufficient requests.
 - [x] Leave request overlap validation blocks conflicting requests.
 - [x] Leave attachment upload/download/delete works.
@@ -30,8 +34,8 @@ Use this checklist before releasing the non-workflow leave module.
 - [x] `/leave` page shows balances and requests.
 - [x] Request submission and cancel actions work.
 - [x] `/leave/admin` bulk import flow works.
-- [x] Frontend uses `NEXT_PUBLIC_API_BASE_URL` and shared HTTP client.
+- [x] Frontend uses `NEXT_PUBLIC_EMS_API_BASE_URL` and the shared HTTP client (`emsHttpClient`).
 
-## Deferred
+## Not in this module yet
 
-- [x] Approval workflow remains deferred (no approve/reject routing in this release).
+- Accrual and leave-year reset have no screen and no scheduler; they run through the API only.

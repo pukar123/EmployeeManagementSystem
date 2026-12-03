@@ -35,8 +35,8 @@ Applies to **EMS.Domain**, **EMS.Application**, **EMS.Infrastructure**, **EMS.AP
 
 ## Domain helpers
 
-- Exceptions: **`BusinessRuleException`** in `EMS.Domain.Helpers` for business-rule violations.
-- Static helpers: **`StringHelper`** static class pattern for domain-safe string utilities.
+- Exceptions: **`BusinessRuleException`** from **`Pukar.Shared`** (`Pukar.Usermanagement/Pukar.Shared/BusinessRuleException.cs`) for business-rule violations.
+- Static helpers: **`StringHelper`** in **`Pukar.Shared`** (`Pukar.Usermanagement/Pukar.Shared/StringHelper.cs`) for domain-safe string utilities. There is no `EMS.Domain/Helpers` folder.
 
 ## Files
 

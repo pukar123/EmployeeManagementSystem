@@ -22,8 +22,8 @@ alwaysApply: false
 
 ## API client
 
-- Base URL: **`NEXT_PUBLIC_API_BASE_URL`** in `.env.local` (no trailing slash).
-- Use the shared axios/fetch wrapper under `src/shared/api/`.
+- Base URL: **`NEXT_PUBLIC_EMS_API_BASE_URL`** (optional, no trailing slash, usually in `.env.local`). Empty means same-origin through the Next.js rewrites (as in Docker); in `next dev` an unset value falls back to `http://127.0.0.1:5246`. `NEXT_PUBLIC_API_BASE_URL` is a legacy alias only.
+- Use the shared client **`emsHttpClient`** under `src/shared/api/`.
 
 ## Imports
 

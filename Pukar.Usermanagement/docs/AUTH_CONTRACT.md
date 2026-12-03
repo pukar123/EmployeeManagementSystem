@@ -1,5 +1,7 @@
 # Auth Contract v2 (standalone host)
 
+> **Historical — kept for reference.** Applies only to a stand-alone `Pukar.Usermanagement.Host`; EMS does not work this way. EMS composes User Management in-process in `EMS.API` and issues and validates HS256 tokens with `Jwt:SigningKey` (RSA settings are refused). It does not describe the current system. Current: [../README.md](../README.md).
+
 Pukar.Usermanagement.Host is the **sole issuer** of user JWTs. EMS and other consumers **validate only** — never sign user tokens.
 
 ## User access token

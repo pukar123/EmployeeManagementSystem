@@ -57,7 +57,8 @@ The application is designed for **one organization per installation**. All data 
 ### Change your password
 
 - Use **Change password** (`/change-password`) from the user menu in the header.
-- If an administrator provisioned your account, you may receive a **temporary password** the first time you sign in. Change it before continuing.
+- **New employees** get an invitation email. Open its link (valid for 24 hours, single use) at `/accept-invitation` and **choose your own password** (12+ characters with upper case, lower case, digit and symbol). There is no temporary password.
+- If an administrator **set your password** in **User management → Users**, you are asked to change it at your next sign-in.
 
 ### Sign out
 
@@ -243,7 +244,7 @@ Use **Change status**, **Terminate**, **Archive**, and **Restore**—never **Del
 3. Required fields are marked; optional fields include address **location** (geographical record) and work **sites** (assigned separately).
 4. For **Preboarding** status, optionally choose an **onboarding template** and enable **Generate onboarding tasks** on the Employment step.
 4. If a possible duplicate is found (same email, phone, or name + date of birth), review warnings such as “This email is already used by employee EMP014” before confirming.
-5. After creation, choose **View profile**, **Send login invitation**, or **Add another employee**. Temporary passwords are not shown in the UI.
+5. After creation, choose **View profile**, **Add another employee**, or **Close**. The login invitation is created automatically when the employee is saved and emailed to them; there is no temporary password. Resend it from the profile **Access** tab if needed.
 
 ### Edit profile
 
@@ -263,8 +264,8 @@ Use **Change status**, **Terminate**, **Archive**, and **Restore**—never **Del
 
 From the profile **Access** tab:
 
-1. **Send login invitation** provisions a new account (no predictable password shown).
-2. If an account already exists, use **Link existing account** with the user ID from User management.
+1. The **Login invitation** panel shows the invitation that was sent when the employee was created. Use **Send invitation** / **Resend invitation** to email it (again); the employee sets their own password from the link. **Send login invitation** appears only when no account is linked.
+2. To link an account that already exists, use **Link existing user**, pick it from the **User account** list (shown by email and user name) and click **Link login**.
 3. Confirm **role** changes; inherited roles come from the job position.
 
 ### Employee documents
@@ -415,7 +416,7 @@ If location permission is denied, check-in and check-out still work; coordinates
 
 Leave is split between everyday requests, HR administration, and configuration.
 
-> **Note:** Multi-step manager **approve/reject workflow** is not the primary path today. Requests are created, tracked, and can be cancelled; HR can also enter leave manually or via bulk import.
+> **Approvals:** a request is decided by the employee's **direct manager** on **My team** (`/manager/team`, leave approvals panel) or by a **leave admin**. Nobody can decide their own request. Approving re-checks the balance and deducts it; rejecting needs a reason. Cancelling approved leave gives the balance back. HR can also enter leave manually or via bulk import.
 
 ### Configure leave types first (`/leave/admin/settings`)
 
@@ -431,7 +432,7 @@ Before employees request leave:
 2. If you manage others’ leave, **select the employee**; otherwise the form applies to your linked employee record.
 3. Choose **leave type**, **start date**, **end date**, **amount** (days or hours), and **reason**.
 4. Check **available balance** for the selected type before submitting.
-5. Submit the request. It appears in your request list with status **Pending** (or similar).
+5. Submit the request. It appears in your request list with status **Pending** until your manager or a leave admin approves or rejects it.
 6. **Cancel** a request from the list if plans change.
 
 ### Leave admin (`/leave/admin`)
@@ -579,9 +580,9 @@ For a new EMS installation, follow this order:
 
 1. Create **department** and **position** if they do not exist.
 2. **Add employee** with join date and employment status **Active**.
-3. **Link login** and note the temporary password.
+3. Saving the employee sends the **login invitation** email automatically (resend from the **Access** tab if needed).
 4. Assign **roles** (or rely on position-inherited roles).
-5. Tell the employee to sign in, **change password**, and open the **Employee Portal**.
+5. Tell the employee to open the invitation link, **set their password**, sign in and open the **Employee Portal**.
 
 ### Move someone to a new team
 
@@ -614,11 +615,12 @@ For a new EMS installation, follow this order:
 
 ## 20. Known limitations
 
-These items are **not** available in the current web UI or are intentionally deferred:
+These items are **not** available in the current web UI or set-up:
 
 | Area | Current behavior |
 |------|------------------|
-| Leave approval workflow | No dedicated approve/reject UI; requests stay in pending-style states until changed by admin processes or import. |
+| Leave accrual and year reset | No screen and no scheduler; they run through the API only. |
+| Email in Docker | SMTP is not set in the Docker set-up, so invitations and password-reset emails are not delivered there. |
 | Recruiting / hiring pipeline | No job requisitions, candidates, or offer management. |
 | Multi-organization | One organization per installation. |
 
@@ -634,4 +636,4 @@ For technical setup (API URL, Docker, development login), see the [repository RE
 | **Update when** | New menus, workflows, or portal capabilities ship |
 | **Related docs** | [Business perspective](business-perspective.md) · [Architecture](architecture.md) |
 
-*Last updated: June 2026*
+*Last updated: December 2026*

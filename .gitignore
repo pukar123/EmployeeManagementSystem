@@ -157,3 +157,6 @@ EMS.API/App_Data/
 
 # Local build/publish output folders (for example artifacts/tmp-api-build). Never commit binaries.
 artifacts/
+
+# Python bytecode (CI helper scripts)
+__pycache__/

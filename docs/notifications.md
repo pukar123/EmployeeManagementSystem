@@ -59,9 +59,9 @@ The core has **no dependency** on EMS entities (`Employee`, `TaskItem`, `LeaveRe
 |----------|---------|-----------|
 | `task.assigned` | `TaskService.CreateAsync` | Assignee |
 | `leave.submitted` | `LeaveRequestService.CreateAsync` | Employee's manager |
-| `leave.approved` | *Ready; wire when leave approval workflow is added* | Requesting employee |
-| `leave.rejected` | *Ready; wire when leave approval workflow is added* | Requesting employee |
-| `employee.invitation.failed` | `HttpEmployeeInvitationService.SendAsync` | HR user who sent invite |
+| `leave.approved` | `LeaveApprovalService.ApproveAsync` | Requesting employee |
+| `leave.rejected` | `LeaveApprovalService.RejectAsync` | Requesting employee |
+| `employee.invitation.failed` | `InProcessEmployeeInvitationService.SendAsync` (`NotifyIfDeliveryFailedAsync`) | HR user who sent invite |
 | `employee.scheduled_change.upcoming` | `ScheduledChangeReminderWorker` | Affected employee + manager |
 | `document.expiring` | `DocumentExpiryNotificationWorker` | Linked employee |
 
