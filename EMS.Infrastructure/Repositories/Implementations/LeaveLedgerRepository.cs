@@ -1,6 +1,7 @@
 using EMS.Domain.Database;
 using EMS.Domain.DbModels;
 using EMS.Domain.Repositories.Interface;
+using Microsoft.EntityFrameworkCore;
 
 namespace EMS.Infrastructure.Repositories.Implementations;
 
@@ -22,5 +23,6 @@ public sealed class LeaveLedgerRepository : ILeaveLedgerRepository
         await _context.LeaveLedgerEntries.AddAsync(entry, cancellationToken);
     }
 
-    public IQueryable<LeaveLedgerEntry> GetQueryable() => _context.LeaveLedgerEntries.AsQueryable();
+    /// <summary>Read only (review C8): entries are never tracked, so an edit cannot even be attempted through EF.</summary>
+    public IQueryable<LeaveLedgerEntry> GetQueryable() => _context.LeaveLedgerEntries.AsNoTracking();
 }

@@ -40,6 +40,7 @@ public sealed class LeavePolicyRuleService : ILeavePolicyRuleService
     {
         await ValidateLeaveTypeAsync(request.LeaveTypeId, request.OrganizationId, cancellationToken);
         ValidateDateRange(request.EffectiveFromDateUtc, request.EffectiveToDateUtc);
+        ValidateAmounts(request.AccrualRatePerPeriod, request.MaximumCarryForward);
 
         var entity = new LeavePolicyRule
         {
@@ -70,6 +71,7 @@ public sealed class LeavePolicyRuleService : ILeavePolicyRuleService
             ?? throw new BusinessRuleException("Leave policy rule was not found.");
 
         ValidateDateRange(request.EffectiveFromDateUtc, request.EffectiveToDateUtc);
+        ValidateAmounts(request.AccrualRatePerPeriod, request.MaximumCarryForward);
 
         entity.AccrualRatePerPeriod = request.AccrualRatePerPeriod;
         entity.AccrualFrequency = request.AccrualFrequency;
@@ -101,6 +103,18 @@ public sealed class LeavePolicyRuleService : ILeavePolicyRuleService
             ?? throw new BusinessRuleException("Leave type was not found.");
         if (leaveType.OrganizationId != organizationId)
             throw new BusinessRuleException("Policy organization and leave type organization must match.");
+    }
+
+    /// <summary>
+    /// B17 (review C1): accrual only ever adds leave and a cap can only limit the carry, so neither may be negative.
+    /// A negative rate would change balances in a way the leave ledger does not record.
+    /// </summary>
+    private static void ValidateAmounts(decimal accrualRatePerPeriod, decimal? maximumCarryForward)
+    {
+        if (accrualRatePerPeriod < 0)
+            throw new BusinessRuleException(LeavePolicyRuleMessages.NegativeAccrualRate);
+        if (maximumCarryForward is < 0)
+            throw new BusinessRuleException(LeavePolicyRuleMessages.NegativeCarryForwardCap);
     }
 
     private static void ValidateDateRange(DateTime from, DateTime? to)

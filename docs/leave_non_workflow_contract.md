@@ -64,7 +64,8 @@ All leave endpoints below require authenticated access.
 ### Leave Operations (leave admin; API only, no screen or scheduler)
 
 - `POST /api/LeaveOperations/accrual/run` — B17: every call also catches up active employees who started or returned after an earlier ledger-era period of the current leave year. The result has `employeesCaughtUp` and, per leave type, `catchUpEntries` and `catchUpSkippedPeriods` (periods whose rule was deleted). `alreadyAccrued` keeps its B12 meaning (no current-period accrual happened); when someone was caught up the message ends "… employee(s) who started or returned since were accrued for …".
-- `POST /api/LeaveOperations/year-reset/run` — B17: the carry-forward cap comes from the rule in effect on the last day of the year being closed.
+- `POST /api/LeaveOperations/year-reset/run` — B17: the carry-forward cap comes from the rule in effect on the last day of the year being closed (active or not). 400 while any balance in the organisation still looks doubled by the old reset and has no ledger opening entry (see [leave-ledger-backfill.md](leave-ledger-backfill.md)).
+- Leave policy rules (`POST`/`PUT /api/LeavePolicyRules`): 400 for a negative `accrualRatePerPeriod` or `maximumCarryForward` (B17).
 
 See [leave-accrual-runs-backfill.md](leave-accrual-runs-backfill.md) and [leave-year-reset-correction.md](leave-year-reset-correction.md).
 

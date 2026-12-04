@@ -13,6 +13,6 @@ public interface ILeaveLedgerRepository
     /// <summary>Tracks a new entry; it is inserted by the request's next save.</summary>
     Task AddAsync(LeaveLedgerEntry entry, CancellationToken cancellationToken = default);
 
-    /// <summary>Entries for reading (use <c>AsNoTracking</c>).</summary>
+    /// <summary>Entries for reading; never tracked.</summary>
     IQueryable<LeaveLedgerEntry> GetQueryable();
 }

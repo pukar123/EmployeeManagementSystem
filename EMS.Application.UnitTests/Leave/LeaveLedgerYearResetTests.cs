@@ -205,6 +205,87 @@ public class LeaveLedgerYearResetTests
         Assert.That(balance.CarryForwardAmount, Is.EqualTo(5m));
     }
 
+    [Test]
+    public async Task C5_ARuleDeactivatedSince_StillDecidesTheCapOfTheYearItCovered()
+    {
+        // Review C5: the old rule (cap 10) was deactivated and replaced by a rule from 1 July 2027 (cap 5).
+        var old = AddRule(1, CappedLeaveTypeId, cap: 10m, Utc(2026, 7, 1));
+        old.IsActive = false;
+        AddRule(2, CappedLeaveTypeId, cap: 5m, LeaveYearStart);
+        var balance = AddBalance(1, CappedLeaveTypeId, accrued: 20m, used: 5m);
+
+        await CreateSut().RunLeaveYearResetAsync(Request());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(balance.CarryForwardAmount, Is.EqualTo(10m), "not the future rule's cap of 5");
+            Assert.That(_ledger.Entries.First().LeavePolicyRuleId, Is.EqualTo(1));
+        });
+    }
+
+    [Test]
+    public async Task C5_AnInactiveRuleNotInEffectThatDay_IsNotUsed()
+    {
+        var rule = AddRule(1, CappedLeaveTypeId, cap: 5m, LeaveYearStart);
+        rule.IsActive = false;
+        var balance = AddBalance(1, CappedLeaveTypeId, accrued: 20m, used: 5m);
+
+        await CreateSut().RunLeaveYearResetAsync(Request());
+
+        Assert.That(balance.CarryForwardAmount, Is.EqualTo(15m), "no rule applies, so no cap");
+    }
+
+    [Test]
+    public void C6_AResetWaitsWhileABalanceStillLooksDoubledAndHasNoOpening()
+    {
+        AddRule(CappedRuleId, CappedLeaveTypeId, cap: 10m, Utc(2026, 7, 1));
+        var doubled = AddBalance(7, CappedLeaveTypeId, accrued: 4m, used: 1m);
+        doubled.OpeningBalance = 10m;
+        doubled.CarryForwardAmount = 10m;
+        var normal = AddBalance(8, CappedLeaveTypeId, accrued: 20m, used: 5m, employeeId: 102);
+
+        var ex = Assert.ThrowsAsync<Pukar.Shared.BusinessRuleException>(() => CreateSut().RunLeaveYearResetAsync(Request()));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Is.EqualTo(LeaveAccrualMessages.DoubledBalancesNotReviewed(new[] { 7 })));
+            Assert.That(ex.Message, Does.Contain("docs/leave-ledger-backfill.md"));
+            Assert.That(LeaveAccrualMessages.IsConflict(ex.Message), Is.False, "a 400, not a 409");
+            Assert.That(doubled.OpeningBalance, Is.EqualTo(10m), "nothing reset");
+            Assert.That(normal.AccruedAmount, Is.EqualTo(20m), "nothing reset");
+            Assert.That(_runs, Is.Empty, "no reset recorded");
+            Assert.That(_ledger.Entries, Is.Empty);
+        });
+    }
+
+    [Test]
+    public async Task C6_OnceTheBackfillHasAcceptedIt_TheResetRuns()
+    {
+        AddRule(CappedRuleId, CappedLeaveTypeId, cap: 10m, Utc(2026, 7, 1));
+        var doubled = AddBalance(7, CappedLeaveTypeId, accrued: 4m, used: 1m);
+        doubled.OpeningBalance = 10m;
+        doubled.CarryForwardAmount = 10m;
+        _ledger.Entries.Add(new LeaveLedgerEntry
+        {
+            Id = 1,
+            OrganizationId = OrganizationId,
+            LeaveBalanceId = 7,
+            EmployeeId = doubled.EmployeeId,
+            LeaveTypeId = CappedLeaveTypeId,
+            EntryType = LeaveLedgerEntryType.Opening,
+            Amount = 23m,
+        });
+
+        var result = await CreateSut().RunLeaveYearResetAsync(Request());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.BalancesReset, Is.EqualTo(1));
+            Assert.That(doubled.CarryForwardAmount, Is.EqualTo(10m));
+            Assert.That(_ledger.Entries.Sum(x => x.Amount), Is.EqualTo(10m), "opening 23, then −13 forfeit, −10 close, +10 carry");
+        });
+    }
+
     private static DateTime Utc(int year, int month, int day) => new(year, month, day, 0, 0, 0, DateTimeKind.Utc);
 
     private static RunLeaveYearResetRequestModel Request() => new()

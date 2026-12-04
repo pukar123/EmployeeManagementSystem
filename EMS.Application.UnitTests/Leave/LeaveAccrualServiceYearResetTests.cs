@@ -31,6 +31,7 @@ public class LeaveAccrualServiceYearResetTests
     private List<LeaveAccrualRun> _runs = null!;
     private Mock<IBaseRepository<LeaveAccrualRun>> _runRepository = null!;
     private Mock<IIdentityContext> _identityContext = null!;
+    private FakeLeaveLedgerRepository _ledger = null!;
 
     [SetUp]
     public void SetUp()
@@ -57,6 +58,7 @@ public class LeaveAccrualServiceYearResetTests
 
         _identityContext = new Mock<IIdentityContext>();
         _identityContext.Setup(x => x.GetCurrent()).Returns(new UserIdentitySnapshot { UserId = 42 });
+        _ledger = new FakeLeaveLedgerRepository();
     }
 
     private LeaveAccrualService CreateSut() => new(
@@ -64,7 +66,7 @@ public class LeaveAccrualServiceYearResetTests
         _balanceRepository.Object,
         _employeeRepository.Object,
         _runRepository.Object,
-        new FakeLeaveLedgerRepository(),
+        _ledger,
         new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>().Object,
         _identityContext.Object,
         TimeProvider.System);
@@ -88,7 +90,7 @@ public class LeaveAccrualServiceYearResetTests
         yield return Case("U6b negative with limit", 0m, 2m, 5m, 0m, 0m, 10m, hasRule: true, expectedCarry: 0m);
         yield return Case("U7 used leave with previous carry", 0m, 20m, 12m, 0m, 10m, 10m, hasRule: true, expectedCarry: 10m);
         yield return Case("U8 adjustment included", 0m, 10m, 4m, 2.5m, 0m, null, hasRule: true, expectedCarry: 8.5m);
-        yield return Case("U9 pre-fix doubled row is not repaired", 10m, 0m, 0m, 0m, 10m, null, hasRule: true, expectedCarry: 20m);
+        yield return Case("U9 pre-fix doubled row accepted by the B17 backfill is not repaired", 10m, 0m, 0m, 0m, 10m, null, hasRule: true, expectedCarry: 20m);
         yield return Case("U10 leave type with no policy", 0m, 7m, 1m, 0m, 0m, null, hasRule: false, expectedCarry: 6m);
     }
 
@@ -120,6 +122,21 @@ public class LeaveAccrualServiceYearResetTests
             _rules.Add(Rule(1, LeaveTypeWithRule, limit, new DateTime(2026, 7, 1, 0, 0, 0, DateTimeKind.Utc)));
         var balance = Balance(1, OrganizationId, leaveTypeId, opening, accrued, used, adjusted, carry);
         _balances.Add(balance);
+        if (LeaveLedgerWriter.LooksDoubledFromOldReset(balance))
+        {
+            // B17 review C6: a doubled-looking row is reset only once the ledger backfill has accepted it (opening entry).
+            _ledger.Entries.Add(new LeaveLedgerEntry
+            {
+                Id = 1,
+                OrganizationId = OrganizationId,
+                LeaveBalanceId = balance.Id,
+                EmployeeId = balance.EmployeeId,
+                LeaveTypeId = leaveTypeId,
+                EntryType = EMS.Domain.Enums.LeaveLedgerEntryType.Opening,
+                Amount = LeaveBalanceMath.Available(balance),
+            });
+        }
+
         var startedAtUtc = DateTime.UtcNow;
 
         var result = await CreateSut().RunLeaveYearResetAsync(ResetRequest());

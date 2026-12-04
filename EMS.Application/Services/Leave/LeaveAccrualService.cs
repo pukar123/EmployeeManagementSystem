@@ -194,19 +194,37 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             };
         }
 
+        // Inactive rules are loaded too: the rule in effect on the last day of the closed year applies even if it was
+        // deactivated since (review C5, the usual "deactivate the old rule, add a new one from 1 July" change).
         var policies = await _policyRepository.GetQueryable()
-            .Where(x => x.OrganizationId == organizationId && x.IsActive)
+            .Where(x => x.OrganizationId == organizationId)
             .ToListAsync(cancellationToken);
 
         // B17 (D14, B12 review C10): the cap comes from the rule in effect on the last day of the year being closed.
         var yearEnd = startDate.AddDays(-1);
         var policyByLeaveType = policies
             .GroupBy(x => x.LeaveTypeId)
-            .ToDictionary(g => g.Key, g => ChooseCapRule(g, yearEnd));
+            .Select(g => (g.Key, Rule: ChooseCapRule(g, yearEnd)))
+            .Where(x => x.Rule is not null)
+            .ToDictionary(x => x.Key, x => x.Rule!);
 
         var balances = await _balanceRepository.GetQueryable()
             .Where(x => x.OrganizationId == organizationId)
             .ToListAsync(cancellationToken);
+
+        // Review C6: a reset would turn a balance still doubled by the old reset bug into a real carry and erase the
+        // fingerprint, so it waits until every such balance has been corrected or accepted by the ledger backfill.
+        var looksDoubledIds = balances.Where(LeaveLedgerWriter.LooksDoubledFromOldReset).Select(x => x.Id).ToList();
+        if (looksDoubledIds.Count > 0)
+        {
+            var withOpening = await _ledgerRepository.GetQueryable()
+                .Where(x => x.EntryType == LeaveLedgerEntryType.Opening && looksDoubledIds.Contains(x.LeaveBalanceId))
+                .Select(x => x.LeaveBalanceId)
+                .ToListAsync(cancellationToken);
+            var unresolved = looksDoubledIds.Except(withOpening).OrderBy(x => x).ToList();
+            if (unresolved.Count > 0)
+                throw new BusinessRuleException(LeaveAccrualMessages.DoubledBalancesNotReviewed(unresolved));
+        }
 
         var now = UtcNow();
         var userId = _identityContext.GetCurrent()?.UserId;
@@ -240,7 +258,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             if (policyByLeaveType.TryGetValue(balance.LeaveTypeId, out var policy) &&
                 policy.MaximumCarryForward.HasValue)
             {
-                cap = policy.MaximumCarryForward.Value;
+                cap = Math.Max(0m, policy.MaximumCarryForward.Value); // a negative cap is refused on save (C1)
                 capRuleId = policy.Id;
                 carryForward = Math.Min(carryForward, cap.Value);
             }
@@ -277,11 +295,12 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
     }
 
     /// <summary>
-    /// The rule whose cap applies at a reset: among the active rules of one leave type, those in effect on the last day
-    /// of the year being closed, latest effective-from then highest id. When none is in effect that day, the latest of
-    /// all active rules (the B12 choice), so existing data keeps working.
+    /// The rule whose cap applies at a reset: among all rules of one leave type, active or not, those in effect on the
+    /// last day of the year being closed, latest effective-from then highest id (review C5: a rule deactivated since
+    /// still decides the year it covered). When none is in effect that day, the latest active rule (the B12 choice), so
+    /// existing data keeps working; null (no cap) when the leave type has no active rule either.
     /// </summary>
-    private static LeavePolicyRule ChooseCapRule(IEnumerable<LeavePolicyRule> rules, DateTime yearEnd)
+    private static LeavePolicyRule? ChooseCapRule(IEnumerable<LeavePolicyRule> rules, DateTime yearEnd)
     {
         var ordered = rules
             .OrderByDescending(x => x.EffectiveFromDateUtc)
@@ -291,7 +310,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         return ordered.FirstOrDefault(x =>
                    x.EffectiveFromDateUtc.Date <= yearEnd &&
                    (!x.EffectiveToDateUtc.HasValue || x.EffectiveToDateUtc.Value.Date >= yearEnd))
-               ?? ordered[0];
+               ?? ordered.FirstOrDefault(x => x.IsActive);
     }
 
     /// <summary>
@@ -381,14 +400,16 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             // Same amount and proration as before B12 (D7) and B17 (D9).
             var amount = LeaveAccrualAmount.B12(policy, employee.DateJoined, asOfDate);
 
-            balance.AccruedAmount += amount.Amount;
             balance.BalanceAsOfUtc = asOfDate;
             balance.UpdatedAtUtc = context.Now;
             target.BalancesUpdated++;
 
             // D6: no entry for a zero accrual, so a later catch-up can still accrue the period for this person.
+            // Review C1: the amount is added only together with its entry, so the balance can never change without
+            // one (a negative rate is refused when the rule is saved; an older rule with one accrues nothing here).
             if (amount.Amount > 0)
             {
+                balance.AccruedAmount += amount.Amount;
                 await _ledgerRepository.AddAsync(
                     LeaveLedgerWriter.Accrual(
                         balance,

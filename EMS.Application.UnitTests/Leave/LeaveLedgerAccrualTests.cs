@@ -462,6 +462,56 @@ public class LeaveLedgerAccrualTests
         });
     }
 
+    // ---------- Round 2: review C1 and the tester's reactivated-twice case ----------
+
+    [Test]
+    public async Task C1_ANegativeRate_NeverChangesTheBalanceWithoutAnEntry()
+    {
+        // Saving such a rule is refused now (LeavePolicyRuleService); an older stored one accrues nothing.
+        AddRule(rate: -1m);
+        var employee = AddEmployee(101, Utc(2023, 1, 1));
+        var balance = AddBalance(employee.Id, accrued: 5m);
+
+        await CreateSut().RunAccrualAsync(Request(Nov30));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(balance.AccruedAmount, Is.EqualTo(5m), "unchanged");
+            Assert.That(_ledger.Entries, Is.Empty);
+            Assert.That(balance.BalanceAsOfUtc, Is.EqualTo(Nov30), "touched as for a zero accrual");
+        });
+    }
+
+    [Test]
+    public async Task ReactivatedTwice_OnlyPeriodsEndingOnOrAfterTheLatestReturn_AreCaughtUp()
+    {
+        AddRule();
+        AddResetRun(Utc(2026, 7, 1));
+        AddLedgerRun(Utc(2026, 9, 1), Utc(2026, 9, 30), asOf: Utc(2026, 9, 30));
+        AddLedgerRun(Utc(2026, 10, 1), Utc(2026, 10, 31), asOf: Utc(2026, 10, 31));
+        var november = AddLedgerRun(Nov1, Nov30, asOf: Nov30);
+        var d = AddEmployee(105, Utc(2022, 3, 1));
+        AddStatusChange(d, 1, EmploymentStatus.Active, EmploymentStatus.Inactive, Utc(2026, 8, 20));
+        AddStatusChange(d, 2, EmploymentStatus.Inactive, EmploymentStatus.Active, Utc(2026, 9, 10));
+        AddStatusChange(d, 3, EmploymentStatus.Active, EmploymentStatus.Inactive, Utc(2026, 10, 5));
+        AddStatusChange(d, 4, EmploymentStatus.Inactive, EmploymentStatus.Active, Utc(2026, 11, 15));
+        _today = Dec31;
+        var sut = CreateSut();
+
+        var first = await sut.RunAccrualAsync(Request(Dec31));
+        var second = await sut.RunAccrualAsync(Request(Dec31));
+
+        var catchUps = EntriesFor(d).Where(x => x.Source == LeaveLedgerSource.AccrualCatchUp).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(catchUps, Has.Count.EqualTo(1), "only the latest return counts (conservative)");
+            Assert.That(catchUps[0].LeaveAccrualRunId, Is.EqualTo(november.Id));
+            Assert.That(Inputs(catchUps[0]).GetProperty("returnedOn").GetString(), Is.EqualTo("2026-11-15"));
+            Assert.That(first.EmployeesCaughtUp, Is.EqualTo(1));
+            Assert.That(second.EmployeesCaughtUp, Is.EqualTo(0), "never caught up twice");
+        });
+    }
+
     // ---------- L-U16: the accrual's exception mapping ----------
 
     [Test]
@@ -606,6 +656,16 @@ public class LeaveLedgerAccrualTests
             RecordsLedgerEntries = true,
         });
     }
+
+    private void AddStatusChange(Employee employee, long id, EmploymentStatus previous, EmploymentStatus next, DateTime effective)
+        => _history.Add(new EmployeeEmploymentStatusHistory
+        {
+            Id = id,
+            EmployeeId = employee.Id,
+            PreviousStatus = previous,
+            NewStatus = next,
+            EffectiveDateUtc = effective,
+        });
 
     private void AddAccrualEntry(Employee employee, DateTime start, DateTime end)
     {

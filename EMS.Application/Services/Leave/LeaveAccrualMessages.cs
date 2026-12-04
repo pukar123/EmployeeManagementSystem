@@ -60,6 +60,15 @@ public static class LeaveAccrualMessages
             CultureInfo.InvariantCulture,
             $"The leave year starting {leaveYearStart:d MMMM yyyy} has been reset.");
 
+    /// <summary>
+    /// B17 review C6 (400): the reset waits until balances that still look doubled by the old reset bug are corrected
+    /// or accepted with the ledger backfill.
+    /// </summary>
+    public static string DoubledBalancesNotReviewed(IReadOnlyCollection<int> balanceIds)
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $"The leave-year reset was not run: {balanceIds.Count} leave balance(s) still look doubled by the old year reset (balance ids {string.Join(", ", balanceIds)}). Correct them or accept them with the leave ledger backfill first; see docs/leave-ledger-backfill.md. No balances were changed.");
+
     /// <summary>G1: a reset with a later start already exists.</summary>
     public static string LaterYearAlreadyReset(DateTime laterStart)
         => string.Create(
