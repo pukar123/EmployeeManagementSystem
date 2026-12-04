@@ -56,6 +56,17 @@ public sealed class LeaveLedgerTests : AccessTestFixture
             Assert.That(afterCancel.Count(x => x.EntryType == LeaveLedgerEntryType.Taken), Is.EqualTo(1), "one Taken");
             Assert.That(afterCancel.Sum(x => x.Amount), Is.EqualTo(12m), "back to the opening 12.00");
         });
+
+        // D16: the entry is its own audit record; the balance change it goes with is still audited.
+        var audited = await Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking()
+            .Where(x => x.EntityName == nameof(LeaveLedgerEntry) || x.EntityName == nameof(LeaveBalance))
+            .Select(x => x.EntityName)
+            .ToListAsync());
+        Assert.Multiple(() =>
+        {
+            Assert.That(audited, Does.Not.Contain(nameof(LeaveLedgerEntry)), "ledger entries are not audited");
+            Assert.That(audited, Does.Contain(nameof(LeaveBalance)), "balance changes are still audited");
+        });
         await LedgerAssert.MatchesBalancesAsync(Factory, LeaveLedgerSeed.ApprovalOrganizationId);
     }
 
