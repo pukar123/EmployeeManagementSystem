@@ -1069,6 +1069,9 @@ namespace EMS.Domain.Database.Migrations
                     b.Property<DateTime>("PeriodStartDate")
                         .HasColumnType("date");
 
+                    b.Property<bool>("RecordsLedgerEntries")
+                        .HasColumnType("bit");
+
                     b.Property<int>("RunKind")
                         .HasColumnType("int");
 
@@ -1160,6 +1163,110 @@ namespace EMS.Domain.Database.Migrations
                     b.HasIndex("OrganizationId", "BalanceAsOfUtc");
 
                     b.ToTable("LeaveBalances", "org");
+                });
+
+            modelBuilder.Entity("EMS.Domain.DbModels.LeaveLedgerEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(10, 2)
+                        .HasColumnType("decimal(10,2)");
+
+                    b.Property<DateTime>("EffectiveDate")
+                        .HasColumnType("date");
+
+                    b.Property<int>("EmployeeId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EntryType")
+                        .HasColumnType("int");
+
+                    b.Property<string>("InputsJson")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("LeaveAccrualRunId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LeaveBalanceId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LeavePolicyRuleId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("LeaveRequestId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("LeaveTypeId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("OrganizationId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("PeriodEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("PeriodStartDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime>("RecordedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("RecordedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("Source")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EmployeeId");
+
+                    b.HasIndex("LeaveAccrualRunId");
+
+                    b.HasIndex("LeaveBalanceId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveLedgerEntries_Opening")
+                        .HasFilter("[EntryType] = 1");
+
+                    b.HasIndex("LeaveTypeId");
+
+                    b.HasIndex("OrganizationId");
+
+                    b.HasIndex("LeaveBalanceId", "EffectiveDate", "Id")
+                        .HasDatabaseName("IX_LeaveLedgerEntries_LeaveBalanceId_EffectiveDate");
+
+                    b.HasIndex("LeaveRequestId", "EntryType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveLedgerEntries_Request")
+                        .HasFilter("[LeaveRequestId] IS NOT NULL");
+
+                    b.HasIndex("LeaveBalanceId", "LeaveAccrualRunId", "EntryType")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveLedgerEntries_Run")
+                        .HasFilter("[LeaveAccrualRunId] IS NOT NULL");
+
+                    b.ToTable("LeaveLedgerEntries", "org", t =>
+                        {
+                            t.HasTrigger("TR_LeaveLedgerEntries_AppendOnly");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_AccrualPeriod", "[EntryType] <> 2 OR ([PeriodStartDate] IS NOT NULL AND [PeriodEndDate] IS NOT NULL AND [PeriodEndDate] >= [PeriodStartDate])");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_AmountSign", "[EntryType] = 1 OR ([EntryType] IN (2,4,5) AND [Amount] > 0) OR ([EntryType] IN (3,6) AND [Amount] < 0) OR ([EntryType] = 7 AND [Amount] <> 0)");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_Cause", "([EntryType] = 1 AND [LeaveRequestId] IS NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (3,4) AND [LeaveRequestId] IS NOT NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (2,5,6,7) AND [LeaveAccrualRunId] IS NOT NULL AND [LeaveRequestId] IS NULL)");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_EntryType", "[EntryType] BETWEEN 1 AND 7");
+                        });
                 });
 
             modelBuilder.Entity("EMS.Domain.DbModels.LeavePolicyRule", b =>
@@ -2319,6 +2426,47 @@ namespace EMS.Domain.Database.Migrations
                     b.Navigation("LeaveType");
 
                     b.Navigation("Organization");
+                });
+
+            modelBuilder.Entity("EMS.Domain.DbModels.LeaveLedgerEntry", b =>
+                {
+                    b.HasOne("EMS.Domain.DbModels.Employee", null)
+                        .WithMany()
+                        .HasForeignKey("EmployeeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EMS.Domain.DbModels.LeaveAccrualRun", "LeaveAccrualRun")
+                        .WithMany()
+                        .HasForeignKey("LeaveAccrualRunId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EMS.Domain.DbModels.LeaveBalance", "LeaveBalance")
+                        .WithMany()
+                        .HasForeignKey("LeaveBalanceId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EMS.Domain.DbModels.LeaveRequest", null)
+                        .WithMany()
+                        .HasForeignKey("LeaveRequestId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
+                    b.HasOne("EMS.Domain.DbModels.LeaveType", null)
+                        .WithMany()
+                        .HasForeignKey("LeaveTypeId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.HasOne("EMS.Domain.DbModels.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("OrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("LeaveAccrualRun");
+
+                    b.Navigation("LeaveBalance");
                 });
 
             modelBuilder.Entity("EMS.Domain.DbModels.LeavePolicyRule", b =>

@@ -1,8 +1,10 @@
 using EMS.Application.DTOs.Leave;
 using EMS.Application.DTOs.Manager;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Authorization;
 using EMS.Application.Services.Manager;
 using EMS.Application.Services.Notifications;
+using EMS.Domain.Database.Configurations;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
@@ -20,6 +22,8 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
     private readonly ILeaveApprovalAccessService _approvalAccess;
     private readonly IManagerTeamAccessService _managerTeamAccess;
     private readonly IEmsNotificationProducer _notificationProducer;
+    private readonly ILeaveLedgerRepository _ledgerRepository;
+    private readonly IIdentityContext _identityContext;
 
     public LeaveApprovalService(
         ILeaveRequestRepository leaveRequestRepository,
@@ -28,7 +32,9 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
         IBaseRepository<Employee> employeeRepository,
         ILeaveApprovalAccessService approvalAccess,
         IManagerTeamAccessService managerTeamAccess,
-        IEmsNotificationProducer notificationProducer)
+        IEmsNotificationProducer notificationProducer,
+        ILeaveLedgerRepository ledgerRepository,
+        IIdentityContext identityContext)
     {
         _leaveRequestRepository = leaveRequestRepository;
         _leaveBalanceRepository = leaveBalanceRepository;
@@ -37,6 +43,8 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
         _approvalAccess = approvalAccess;
         _managerTeamAccess = managerTeamAccess;
         _notificationProducer = notificationProducer;
+        _ledgerRepository = ledgerRepository;
+        _identityContext = identityContext;
     }
 
     public async Task<IReadOnlyList<ManagerLeaveApprovalItemResponseModel>> GetManagerQueueAsync(
@@ -133,7 +141,8 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
             ?? throw new BusinessRuleException(LeaveApprovalMessages.BalanceMissing);
 
         // Re-check at approval time: submissions do not reserve balance, so another approval may have used it.
-        if (entity.RequestedAmount > GetAvailable(balance))
+        var availableBefore = LeaveBalanceMath.Available(balance);
+        if (entity.RequestedAmount > availableBefore)
             throw new BusinessRuleException(LeaveApprovalMessages.InsufficientBalance);
 
         var now = DateTime.UtcNow;
@@ -144,7 +153,16 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
 
         _leaveRequestRepository.Update(entity);
         _leaveBalanceRepository.Update(balance);
-        // One SaveChanges = one transaction for the status change and the balance deduction.
+
+        // B17: the Taken entry goes in the same save as the deduction, so a clash on either row saves neither.
+        if (entity.RequestedAmount > 0)
+        {
+            await _ledgerRepository.AddAsync(
+                LeaveLedgerWriter.Taken(balance, entity, availableBefore, reviewerId, now, _identityContext.GetCurrent()?.UserId),
+                cancellationToken);
+        }
+
+        // One SaveChanges = one transaction for the status change, the balance deduction and the ledger entry.
         await SaveDecisionAsync(cancellationToken);
 
         await _notificationProducer.NotifyLeaveApprovedAsync(entity, cancellationToken);
@@ -223,12 +241,12 @@ public sealed class LeaveApprovalService : ILeaveApprovalService
             throw new BusinessRuleException(
                 LeaveApprovalMessages.ForConcurrencyConflict(ex.Entries.Select(entry => entry.Entity)));
         }
+        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains(LeaveLedgerEntryConfiguration.RequestIndexName, StringComparison.Ordinal) == true)
+        {
+            // B17 backstop: the request already has its Taken entry (normally the request's RowVersion clashes first).
+            throw new BusinessRuleException(LeaveApprovalMessages.ConcurrencyConflict);
+        }
     }
 
-    private static decimal GetAvailable(LeaveBalance balance)
-        => balance.OpeningBalance
-           + balance.AccruedAmount
-           + balance.AdjustedAmount
-           + balance.CarryForwardAmount
-           - balance.UsedAmount;
+    private static decimal GetAvailable(LeaveBalance balance) => LeaveBalanceMath.Available(balance);
 }

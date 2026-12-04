@@ -12,8 +12,14 @@ namespace EMS.Application.Services.Leave;
 /// <summary>
 /// Accrual runs and leave-year resets. Since B12 each run is recorded in <see cref="LeaveAccrualRun"/> (per
 /// organisation, leave type and period for accrual; per organisation and leave-year start for a reset), so running the
-/// same period again changes nothing. The record is added in the same save as the balance changes, so either both are
-/// saved or neither is. Balances carry a row version: a clash with any other balance change is a 409, never a lost update.
+/// same period again does not accrue it twice. The record is added in the same save as the balance changes, so either
+/// both are saved or neither is. Balances carry a row version: a clash with any other balance change is a 409, never a
+/// lost update.
+/// <para>
+/// Since B17 every balance change also writes leave ledger entries in that same save, and every accrual call also
+/// catches up employees who started or returned after an earlier ledger-era period of the current leave year was
+/// accrued (the ledger's accrual entry is the per-employee "already accrued" key).
+/// </para>
 /// </summary>
 public sealed class LeaveAccrualService : ILeaveAccrualService
 {
@@ -21,20 +27,29 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
     private readonly ILeaveBalanceRepository _balanceRepository;
     private readonly IBaseRepository<Employee> _employeeRepository;
     private readonly IBaseRepository<LeaveAccrualRun> _runRepository;
+    private readonly ILeaveLedgerRepository _ledgerRepository;
+    private readonly IBaseRepository<EmployeeEmploymentStatusHistory> _statusHistoryRepository;
     private readonly IIdentityContext _identityContext;
+    private readonly TimeProvider _timeProvider;
 
     public LeaveAccrualService(
         ILeavePolicyRuleRepository policyRepository,
         ILeaveBalanceRepository balanceRepository,
         IBaseRepository<Employee> employeeRepository,
         IBaseRepository<LeaveAccrualRun> runRepository,
-        IIdentityContext identityContext)
+        ILeaveLedgerRepository ledgerRepository,
+        IBaseRepository<EmployeeEmploymentStatusHistory> statusHistoryRepository,
+        IIdentityContext identityContext,
+        TimeProvider timeProvider)
     {
         _policyRepository = policyRepository;
         _balanceRepository = balanceRepository;
         _employeeRepository = employeeRepository;
         _runRepository = runRepository;
+        _ledgerRepository = ledgerRepository;
+        _statusHistoryRepository = statusHistoryRepository;
         _identityContext = identityContext;
+        _timeProvider = timeProvider;
     }
 
     public async Task<LeaveAccrualRunResultResponseModel> RunAccrualAsync(
@@ -101,35 +116,45 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         }
 
         var toAccrue = targets.Where(x => x.PreviousRun is null).ToList();
-        if (toAccrue.Count > 0)
-        {
-            await AccrueAsync(organizationId, asOfDate, employees, toAccrue, cancellationToken);
-            await SaveRunAsync(
-                LeaveAccrualRunConfiguration.AccrualPeriodIndexName,
-                LeaveAccrualMessages.AccrualRunCollision,
-                cancellationToken);
-        }
+
+        // B17 catch-up (requirements 5.4): ledger-era accrual runs of the current leave year for the targeted types.
+        // Runs recorded before the ledger (RecordsLedgerEntries = 0) have no entries, so they are never candidates.
+        var leaveYearFloor = latestResetStart?.Date ?? new DateTime(asOfDate.Year, 1, 1, 0, 0, 0, asOfDate.Kind);
+        var recordedCandidates = await _runRepository.GetQueryable()
+            .AsNoTracking()
+            .Where(x =>
+                x.OrganizationId == organizationId &&
+                x.RunKind == LeaveAccrualRunKind.Accrual &&
+                x.RecordsLedgerEntries &&
+                x.LeaveTypeId.HasValue &&
+                leaveTypeIds.Contains(x.LeaveTypeId.Value) &&
+                x.PeriodStartDate >= leaveYearFloor)
+            .ToListAsync(cancellationToken);
 
         var skipped = targets.Where(x => x.PreviousRun is not null).ToList();
         var skippedPeriods = string.Join(
             ", ",
             skipped.Select(x => RecordedPeriod(x.PreviousRun!).Describe()).Distinct());
 
-        return new LeaveAccrualRunResultResponseModel
+        if (toAccrue.Count == 0 && recordedCandidates.Count == 0)
+            return BuildResult(organizationId, asOfDate, employees.Count, targets, toAccrue, skipped, skippedPeriods, catchUp: null);
+
+        var context = await LoadWorkContextAsync(organizationId, leaveTypeIds, leaveYearFloor, employees, cancellationToken);
+
+        foreach (var target in toAccrue)
+            await AccrueCurrentPeriodAsync(organizationId, asOfDate, employees, target, context, cancellationToken);
+
+        var catchUp = await CatchUpAsync(targets, recordedCandidates, employees, context, cancellationToken);
+
+        if (toAccrue.Count > 0 || catchUp.Entries > 0)
         {
-            OrganizationId = organizationId,
-            AsOfUtc = asOfDate,
-            EmployeesProcessed = employees.Count,
-            BalancesCreated = toAccrue.Sum(x => x.BalancesCreated),
-            BalancesUpdated = toAccrue.Sum(x => x.BalancesUpdated),
-            AlreadyAccrued = toAccrue.Count == 0,
-            Message = toAccrue.Count == 0
-                ? LeaveAccrualMessages.AlreadyAccrued(skippedPeriods)
-                : skipped.Count == 0
-                    ? LeaveAccrualMessages.AccrualCompleted
-                    : LeaveAccrualMessages.PartlyAccrued(skippedPeriods),
-            LeaveTypes = targets.Select(ToResult).ToList(),
-        };
+            await SaveRunAsync(
+                LeaveAccrualRunConfiguration.AccrualPeriodIndexName,
+                LeaveAccrualMessages.AccrualRunCollision,
+                cancellationToken);
+        }
+
+        return BuildResult(organizationId, asOfDate, employees.Count, targets, toAccrue, skipped, skippedPeriods, catchUp);
     }
 
     public async Task<LeaveYearResetResultResponseModel> RunLeaveYearResetAsync(
@@ -173,29 +198,56 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             .Where(x => x.OrganizationId == organizationId && x.IsActive)
             .ToListAsync(cancellationToken);
 
+        // B17 (D14, B12 review C10): the cap comes from the rule in effect on the last day of the year being closed.
+        var yearEnd = startDate.AddDays(-1);
         var policyByLeaveType = policies
             .GroupBy(x => x.LeaveTypeId)
-            .ToDictionary(g => g.Key, g => g.OrderByDescending(x => x.EffectiveFromDateUtc).ThenByDescending(x => x.Id).First());
+            .ToDictionary(g => g.Key, g => ChooseCapRule(g, yearEnd));
 
         var balances = await _balanceRepository.GetQueryable()
             .Where(x => x.OrganizationId == organizationId)
             .ToListAsync(cancellationToken);
 
-        var now = DateTime.UtcNow;
+        var now = UtcNow();
+        var userId = _identityContext.GetCurrent()?.UserId;
+        var period = LeaveAccrualPeriod.ForYearReset(startDate);
+        var resetRun = new LeaveAccrualRun
+        {
+            OrganizationId = organizationId,
+            LeaveTypeId = null,
+            RunKind = LeaveAccrualRunKind.YearReset,
+            AccrualFrequency = null,
+            LeavePolicyRuleId = null,
+            PeriodStartDate = period.Start,
+            PeriodEndDate = period.End,
+            AsOfDate = startDate,
+            EmployeesProcessed = balances.Select(x => x.EmployeeId).Distinct().Count(),
+            BalancesCreated = 0,
+            BalancesUpdated = balances.Count,
+            CompletedAtUtc = now,
+            CompletedByUserId = userId,
+            RecordsLedgerEntries = true,
+        };
+        await _runRepository.AddAsync(resetRun, cancellationToken);
+
         foreach (var balance in balances)
         {
-            var available = balance.OpeningBalance
-                + balance.AccruedAmount
-                + balance.AdjustedAmount
-                + balance.CarryForwardAmount
-                - balance.UsedAmount;
+            var available = LeaveBalanceMath.Available(balance);
 
             var carryForward = available > 0 ? available : 0;
+            decimal? cap = null;
+            int? capRuleId = null;
             if (policyByLeaveType.TryGetValue(balance.LeaveTypeId, out var policy) &&
                 policy.MaximumCarryForward.HasValue)
             {
-                carryForward = Math.Min(carryForward, policy.MaximumCarryForward.Value);
+                cap = policy.MaximumCarryForward.Value;
+                capRuleId = policy.Id;
+                carryForward = Math.Min(carryForward, cap.Value);
             }
+
+            // Forfeit (cap excess or deficit written off), YearEndClose and CarryForward: their sum is the change below.
+            foreach (var entry in LeaveLedgerWriter.YearReset(balance, available, carryForward, cap, capRuleId, resetRun, startDate, now, userId))
+                await _ledgerRepository.AddAsync(entry, cancellationToken);
 
             // The carried amount lives only in CarryForwardAmount. The available-balance formula adds both
             // OpeningBalance and CarryForwardAmount, so writing the carry into both counted it twice (B11).
@@ -208,26 +260,6 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             balance.UpdatedAtUtc = now;
             _balanceRepository.Update(balance);
         }
-
-        var period = LeaveAccrualPeriod.ForYearReset(startDate);
-        await _runRepository.AddAsync(
-            new LeaveAccrualRun
-            {
-                OrganizationId = organizationId,
-                LeaveTypeId = null,
-                RunKind = LeaveAccrualRunKind.YearReset,
-                AccrualFrequency = null,
-                LeavePolicyRuleId = null,
-                PeriodStartDate = period.Start,
-                PeriodEndDate = period.End,
-                AsOfDate = startDate,
-                EmployeesProcessed = balances.Select(x => x.EmployeeId).Distinct().Count(),
-                BalancesCreated = 0,
-                BalancesUpdated = balances.Count,
-                CompletedAtUtc = now,
-                CompletedByUserId = _identityContext.GetCurrent().UserId,
-            },
-            cancellationToken);
 
         await SaveRunAsync(
             LeaveAccrualRunConfiguration.YearResetPeriodIndexName,
@@ -244,97 +276,285 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         };
     }
 
-    private async Task AccrueAsync(
-        int organizationId,
-        DateTime asOfDate,
-        IReadOnlyList<Employee> employees,
-        IReadOnlyList<AccrualTarget> toAccrue,
-        CancellationToken cancellationToken)
+    /// <summary>
+    /// The rule whose cap applies at a reset: among the active rules of one leave type, those in effect on the last day
+    /// of the year being closed, latest effective-from then highest id. When none is in effect that day, the latest of
+    /// all active rules (the B12 choice), so existing data keeps working.
+    /// </summary>
+    private static LeavePolicyRule ChooseCapRule(IEnumerable<LeavePolicyRule> rules, DateTime yearEnd)
     {
-        // One query for every balance of the leave types to accrue (leave types belong to one organisation), keyed by
-        // the same (employee, leave type) pair as the unique index, so the lookup matches the old per-employee query.
-        var leaveTypeIds = toAccrue.Select(x => x.Rule.LeaveTypeId).ToList();
-        var balances = await _balanceRepository.GetQueryable()
-            .Where(x => leaveTypeIds.Contains(x.LeaveTypeId))
-            .ToListAsync(cancellationToken);
-        var balanceByKey = new Dictionary<(int EmployeeId, int LeaveTypeId), LeaveBalance>();
-        foreach (var balance in balances)
-            balanceByKey.TryAdd((balance.EmployeeId, balance.LeaveTypeId), balance);
+        var ordered = rules
+            .OrderByDescending(x => x.EffectiveFromDateUtc)
+            .ThenByDescending(x => x.Id)
+            .ToList();
 
-        var now = DateTime.UtcNow;
-        var completedBy = _identityContext.GetCurrent().UserId;
-
-        foreach (var target in toAccrue)
-        {
-            var policy = target.Rule;
-            foreach (var employee in employees)
-            {
-                if (!balanceByKey.TryGetValue((employee.Id, policy.LeaveTypeId), out var balance))
-                {
-                    balance = new LeaveBalance
-                    {
-                        OrganizationId = organizationId,
-                        EmployeeId = employee.Id,
-                        LeaveTypeId = policy.LeaveTypeId,
-                        OpeningBalance = 0,
-                        AccruedAmount = 0,
-                        UsedAmount = 0,
-                        AdjustedAmount = 0,
-                        CarryForwardAmount = 0,
-                        BalanceAsOfUtc = asOfDate,
-                        CreatedAtUtc = now,
-                        UpdatedAtUtc = now,
-                    };
-                    await _balanceRepository.AddAsync(balance, cancellationToken);
-                    balanceByKey[(employee.Id, policy.LeaveTypeId)] = balance;
-                    target.BalancesCreated++;
-                }
-                else
-                {
-                    // Only existing rows are marked for update; a new row stays an insert.
-                    _balanceRepository.Update(balance);
-                }
-
-                // Same amount and proration as before B12 (D7).
-                var accrual = policy.AccrualRatePerPeriod;
-                if (policy.EnableProration)
-                {
-                    var daysInMonth = DateTime.DaysInMonth(asOfDate.Year, asOfDate.Month);
-                    var workedDays = Math.Clamp((asOfDate - employee.DateJoined.Date).Days + 1, 0, daysInMonth);
-                    if (workedDays < daysInMonth)
-                        accrual = decimal.Round(accrual * workedDays / daysInMonth, 2);
-                }
-
-                balance.AccruedAmount += accrual;
-                balance.BalanceAsOfUtc = asOfDate;
-                balance.UpdatedAtUtc = now;
-                target.BalancesUpdated++;
-            }
-
-            await _runRepository.AddAsync(
-                new LeaveAccrualRun
-                {
-                    OrganizationId = organizationId,
-                    LeaveTypeId = policy.LeaveTypeId,
-                    RunKind = LeaveAccrualRunKind.Accrual,
-                    AccrualFrequency = policy.AccrualFrequency,
-                    LeavePolicyRuleId = policy.Id,
-                    PeriodStartDate = target.Period.Start,
-                    PeriodEndDate = target.Period.End,
-                    AsOfDate = asOfDate,
-                    EmployeesProcessed = employees.Count,
-                    BalancesCreated = target.BalancesCreated,
-                    BalancesUpdated = target.BalancesUpdated,
-                    CompletedAtUtc = now,
-                    CompletedByUserId = completedBy,
-                },
-                cancellationToken);
-        }
+        return ordered.FirstOrDefault(x =>
+                   x.EffectiveFromDateUtc.Date <= yearEnd &&
+                   (!x.EffectiveToDateUtc.HasValue || x.EffectiveToDateUtc.Value.Date >= yearEnd))
+               ?? ordered[0];
     }
 
     /// <summary>
-    /// Saves the balance changes and the run record together. Every repository shares the request's DbContext, so
-    /// this one save is one transaction: on any failure nothing is saved and the run can simply be run again.
+    /// Loads, once per call, what both the current-period accrual and the catch-up need: the balances of the targeted
+    /// leave types (one query, keyed like the unique index), the accrual periods each employee already has in the
+    /// ledger for this leave year, and each employee's latest return date.
+    /// </summary>
+    private async Task<WorkContext> LoadWorkContextAsync(
+        int organizationId,
+        IReadOnlyList<int> leaveTypeIds,
+        DateTime leaveYearFloor,
+        IReadOnlyList<Employee> employees,
+        CancellationToken cancellationToken)
+    {
+        // Leave types belong to one organisation, so the leave type filter keeps this to the organisation's balances.
+        var balances = await _balanceRepository.GetQueryable()
+            .Where(x => leaveTypeIds.Contains(x.LeaveTypeId))
+            .ToListAsync(cancellationToken);
+        var context = new WorkContext(organizationId, UtcNow(), _identityContext.GetCurrent()?.UserId);
+        foreach (var balance in balances)
+            context.Balances.TryAdd((balance.EmployeeId, balance.LeaveTypeId), balance);
+
+        var accrued = await _ledgerRepository.GetQueryable()
+            .AsNoTracking()
+            .Where(x =>
+                x.EntryType == LeaveLedgerEntryType.Accrual &&
+                leaveTypeIds.Contains(x.LeaveTypeId) &&
+                x.PeriodEndDate >= leaveYearFloor)
+            .Select(x => new { x.EmployeeId, x.LeaveTypeId, x.PeriodStartDate, x.PeriodEndDate })
+            .ToListAsync(cancellationToken);
+        foreach (var entry in accrued.Where(x => x.PeriodStartDate.HasValue && x.PeriodEndDate.HasValue))
+            context.AddAccruedPeriod(entry.EmployeeId, entry.LeaveTypeId, new LeaveAccrualPeriod(entry.PeriodStartDate!.Value.Date, entry.PeriodEndDate!.Value.Date));
+
+        // The return date is the latest Inactive -> Active change (A5). Restores from archive record no date (§13 item 4).
+        var employeeIds = employees.Select(x => x.Id).ToList();
+        var returns = await _statusHistoryRepository.GetQueryable()
+            .AsNoTracking()
+            .Where(x =>
+                employeeIds.Contains(x.EmployeeId) &&
+                x.PreviousStatus == EmploymentStatus.Inactive &&
+                x.NewStatus == EmploymentStatus.Active)
+            .Select(x => new { x.EmployeeId, x.EffectiveDateUtc })
+            .ToListAsync(cancellationToken);
+        foreach (var group in returns.GroupBy(x => x.EmployeeId))
+            context.ReturnedOn[group.Key] = group.Max(x => x.EffectiveDateUtc).Date;
+
+        return context;
+    }
+
+    /// <summary>The current period for one leave type (requirements 5.3): amounts exactly as B12, plus an entry each.</summary>
+    private async Task AccrueCurrentPeriodAsync(
+        int organizationId,
+        DateTime asOfDate,
+        IReadOnlyList<Employee> employees,
+        AccrualTarget target,
+        WorkContext context,
+        CancellationToken cancellationToken)
+    {
+        var policy = target.Rule;
+
+        // The run record is created first so each entry can point at it; both are saved by the one save below.
+        var run = new LeaveAccrualRun
+        {
+            OrganizationId = organizationId,
+            LeaveTypeId = policy.LeaveTypeId,
+            RunKind = LeaveAccrualRunKind.Accrual,
+            AccrualFrequency = policy.AccrualFrequency,
+            LeavePolicyRuleId = policy.Id,
+            PeriodStartDate = target.Period.Start,
+            PeriodEndDate = target.Period.End,
+            AsOfDate = asOfDate,
+            EmployeesProcessed = employees.Count,
+            CompletedAtUtc = context.Now,
+            CompletedByUserId = context.UserId,
+            RecordsLedgerEntries = true,
+        };
+        target.NewRun = run;
+        await _runRepository.AddAsync(run, cancellationToken);
+
+        foreach (var employee in employees)
+        {
+            var existed = context.Balances.ContainsKey((employee.Id, policy.LeaveTypeId));
+            var balance = await GetOrCreateBalanceAsync(employee.Id, policy.LeaveTypeId, asOfDate, context, cancellationToken);
+            if (!existed)
+                target.BalancesCreated++;
+
+            // Same amount and proration as before B12 (D7) and B17 (D9).
+            var amount = LeaveAccrualAmount.B12(policy, employee.DateJoined, asOfDate);
+
+            balance.AccruedAmount += amount.Amount;
+            balance.BalanceAsOfUtc = asOfDate;
+            balance.UpdatedAtUtc = context.Now;
+            target.BalancesUpdated++;
+
+            // D6: no entry for a zero accrual, so a later catch-up can still accrue the period for this person.
+            if (amount.Amount > 0)
+            {
+                await _ledgerRepository.AddAsync(
+                    LeaveLedgerWriter.Accrual(
+                        balance,
+                        policy,
+                        target.Period,
+                        amount,
+                        asOfDate,
+                        employee.DateJoined,
+                        context.ReturnedOn.TryGetValue(employee.Id, out var returnedOn) ? returnedOn : null,
+                        run,
+                        recordedRunId: null,
+                        LeaveLedgerSource.AccrualRun,
+                        context.Now,
+                        context.UserId),
+                    cancellationToken);
+                context.AddAccruedPeriod(employee.Id, policy.LeaveTypeId, target.Period);
+            }
+        }
+
+        run.BalancesCreated = target.BalancesCreated;
+        run.BalancesUpdated = target.BalancesUpdated;
+    }
+
+    /// <summary>
+    /// Requirements 5.4: for each ledger-era period of this leave year (recorded before, or accrued by this call), accrue
+    /// it to each eligible employee who has no accrual entry overlapping it. The amount is today's B12 formula as of the
+    /// period end (or today, if the period has not ended), never earlier than the run's own as-of date.
+    /// </summary>
+    private async Task<CatchUpResult> CatchUpAsync(
+        IReadOnlyList<AccrualTarget> targets,
+        IReadOnlyList<LeaveAccrualRun> recordedCandidates,
+        IReadOnlyList<Employee> employees,
+        WorkContext context,
+        CancellationToken cancellationToken)
+    {
+        var result = new CatchUpResult();
+        var candidates = recordedCandidates
+            .Select(run => new CatchUpCandidate(run, IsNew: false))
+            .Concat(targets.Where(x => x.NewRun is not null).Select(x => new CatchUpCandidate(x.NewRun!, IsNew: true)))
+            .OrderBy(x => x.Run.LeaveTypeId)
+            .ThenBy(x => x.Run.PeriodStartDate)
+            .ToList();
+        if (candidates.Count == 0)
+            return result;
+
+        // A catch-up uses the period's own rule by id, even if it is no longer active (A6); a deleted rule skips the period.
+        var ruleIds = candidates
+            .Where(x => !x.IsNew && x.Run.LeavePolicyRuleId.HasValue)
+            .Select(x => x.Run.LeavePolicyRuleId!.Value)
+            .Distinct()
+            .ToList();
+        var rules = ruleIds.Count == 0
+            ? new Dictionary<int, LeavePolicyRule>()
+            : await _policyRepository.GetQueryable()
+                .AsNoTracking()
+                .Where(x => ruleIds.Contains(x.Id))
+                .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        var today = context.Now.Date;
+        foreach (var candidate in candidates)
+        {
+            var run = candidate.Run;
+            var leaveTypeId = run.LeaveTypeId!.Value;
+            var target = targets.First(x => x.Rule.LeaveTypeId == leaveTypeId);
+            var period = RecordedPeriod(run);
+
+            var missing = employees
+                .Where(employee =>
+                    employee.DateJoined.Date <= period.End &&
+                    (!context.ReturnedOn.TryGetValue(employee.Id, out var returned) || returned <= period.End) &&
+                    !context.HasAccruedPeriod(employee.Id, leaveTypeId, period))
+                .ToList();
+            if (missing.Count == 0)
+                continue;
+
+            var rule = candidate.IsNew
+                ? target.Rule
+                : run.LeavePolicyRuleId.HasValue ? rules.GetValueOrDefault(run.LeavePolicyRuleId.Value) : null;
+            if (rule is null)
+            {
+                target.CatchUpSkippedPeriods.Add(period.Describe());
+                continue;
+            }
+
+            var catchUpAsOf = Max(run.AsOfDate.Date, Min(period.End, today));
+            foreach (var employee in missing)
+            {
+                var amount = LeaveAccrualAmount.B12(rule, employee.DateJoined, catchUpAsOf);
+                if (amount.Amount <= 0)
+                    continue; // Not started by then; a later run can still catch them up.
+
+                var balance = await GetOrCreateBalanceAsync(employee.Id, leaveTypeId, catchUpAsOf, context, cancellationToken);
+                balance.AccruedAmount += amount.Amount;
+                if (balance.BalanceAsOfUtc < catchUpAsOf)
+                    balance.BalanceAsOfUtc = catchUpAsOf;
+                balance.UpdatedAtUtc = context.Now;
+
+                await _ledgerRepository.AddAsync(
+                    LeaveLedgerWriter.Accrual(
+                        balance,
+                        rule,
+                        period,
+                        amount,
+                        catchUpAsOf,
+                        employee.DateJoined,
+                        context.ReturnedOn.TryGetValue(employee.Id, out var returnedOn) ? returnedOn : null,
+                        candidate.IsNew ? run : null,
+                        candidate.IsNew ? null : run.Id,
+                        LeaveLedgerSource.AccrualCatchUp,
+                        context.Now,
+                        context.UserId),
+                    cancellationToken);
+                context.AddAccruedPeriod(employee.Id, leaveTypeId, period);
+
+                target.CatchUpEntries++;
+                result.Entries++;
+                result.EmployeeIds.Add(employee.Id);
+                result.Periods.Add(period);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// The employee's balance for the leave type, created (as an insert) when missing. An existing balance is marked for
+    /// update once, so its row version is checked by the save (D5).
+    /// </summary>
+    private async Task<LeaveBalance> GetOrCreateBalanceAsync(
+        int employeeId,
+        int leaveTypeId,
+        DateTime asOfDate,
+        WorkContext context,
+        CancellationToken cancellationToken)
+    {
+        if (context.Balances.TryGetValue((employeeId, leaveTypeId), out var balance))
+        {
+            // Only existing rows are marked for update; a new row stays an insert.
+            if (!context.CreatedThisCall.Contains(balance) && context.MarkedForUpdate.Add(balance))
+                _balanceRepository.Update(balance);
+            return balance;
+        }
+
+        balance = new LeaveBalance
+        {
+            OrganizationId = context.OrganizationId,
+            EmployeeId = employeeId,
+            LeaveTypeId = leaveTypeId,
+            OpeningBalance = 0,
+            AccruedAmount = 0,
+            UsedAmount = 0,
+            AdjustedAmount = 0,
+            CarryForwardAmount = 0,
+            BalanceAsOfUtc = asOfDate,
+            CreatedAtUtc = context.Now,
+            UpdatedAtUtc = context.Now,
+        };
+        await _balanceRepository.AddAsync(balance, cancellationToken);
+        context.Balances[(employeeId, leaveTypeId)] = balance;
+        context.CreatedThisCall.Add(balance);
+        return balance;
+    }
+
+    /// <summary>
+    /// Saves the balance changes, the run record and the ledger entries together. Every repository shares the request's
+    /// DbContext, so this one save is one transaction: on any failure nothing is saved and the run can simply be run again.
     /// </summary>
     private async Task SaveRunAsync(string collisionIndexName, string collisionMessage, CancellationToken cancellationToken)
     {
@@ -357,9 +577,14 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             // Two runs created the same new balance at the same moment (unique employee + leave type index).
             throw new BusinessRuleException(LeaveAccrualMessages.BalanceConflict);
         }
+        catch (DbUpdateException ex) when (NamesIndex(ex, LeaveLedgerEntryConfiguration.RunIndexName))
+        {
+            // B17: two catch-ups wrote the same entry (same balance, run and type) at the same moment.
+            throw new BusinessRuleException(LeaveAccrualMessages.BalanceConflict);
+        }
 
-        // Any other DbUpdateException (foreign key, check constraint, truncation, overflow) is a real fault, not a
-        // clash: it is not turned into a "run it again" 409 and reaches the API as a 500, where it is logged.
+        // Any other DbUpdateException (foreign key, check constraint, trigger, truncation, overflow) is a real fault,
+        // not a clash: it is not turned into a "run it again" 409 and reaches the API as a 500, where it is logged.
     }
 
     private static bool NamesIndex(Exception exception, string indexName)
@@ -373,8 +598,59 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         return false;
     }
 
+    private DateTime UtcNow() => _timeProvider.GetUtcNow().UtcDateTime;
+
+    private static DateTime Max(DateTime a, DateTime b) => a >= b ? a : b;
+
+    private static DateTime Min(DateTime a, DateTime b) => a <= b ? a : b;
+
     private static LeaveAccrualPeriod RecordedPeriod(LeaveAccrualRun run)
         => new(run.PeriodStartDate.Date, run.PeriodEndDate.Date);
+
+    private static LeaveAccrualRunResultResponseModel BuildResult(
+        int organizationId,
+        DateTime asOfDate,
+        int employeesProcessed,
+        IReadOnlyList<AccrualTarget> targets,
+        IReadOnlyList<AccrualTarget> toAccrue,
+        IReadOnlyList<AccrualTarget> skipped,
+        string skippedPeriods,
+        CatchUpResult? catchUp)
+    {
+        var caughtUp = catchUp?.EmployeeIds.Count ?? 0;
+        var catchUpPeriods = catchUp is null
+            ? string.Empty
+            : string.Join(", ", catchUp.Periods.OrderBy(x => x.Start).Select(x => x.Describe()).Distinct());
+
+        string message;
+        if (toAccrue.Count == 0)
+        {
+            message = caughtUp == 0
+                ? LeaveAccrualMessages.AlreadyAccrued(skippedPeriods)
+                : LeaveAccrualMessages.AlreadyAccruedWithCatchUp(skippedPeriods, caughtUp, catchUpPeriods);
+        }
+        else
+        {
+            message = skipped.Count == 0
+                ? LeaveAccrualMessages.AccrualCompleted
+                : LeaveAccrualMessages.PartlyAccrued(skippedPeriods);
+            if (caughtUp > 0)
+                message += LeaveAccrualMessages.CatchUpSentence(caughtUp, catchUpPeriods);
+        }
+
+        return new LeaveAccrualRunResultResponseModel
+        {
+            OrganizationId = organizationId,
+            AsOfUtc = asOfDate,
+            EmployeesProcessed = employeesProcessed,
+            BalancesCreated = toAccrue.Sum(x => x.BalancesCreated),
+            BalancesUpdated = toAccrue.Sum(x => x.BalancesUpdated),
+            AlreadyAccrued = toAccrue.Count == 0,
+            EmployeesCaughtUp = caughtUp,
+            Message = message,
+            LeaveTypes = targets.Select(ToResult).ToList(),
+        };
+    }
 
     private static LeaveAccrualLeaveTypeResultModel ToResult(AccrualTarget target)
     {
@@ -390,6 +666,8 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             PreviousRunCompletedAtUtc = target.PreviousRun?.CompletedAtUtc,
             BalancesCreated = target.BalancesCreated,
             BalancesUpdated = target.BalancesUpdated,
+            CatchUpEntries = target.CatchUpEntries,
+            CatchUpSkippedPeriods = string.Join(", ", target.CatchUpSkippedPeriods.Distinct()),
         };
     }
 
@@ -405,7 +683,58 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         public LeavePolicyRule Rule { get; }
         public LeaveAccrualPeriod Period { get; }
         public LeaveAccrualRun? PreviousRun { get; set; }
+
+        /// <summary>The run record this call creates for the current period (null when already accrued).</summary>
+        public LeaveAccrualRun? NewRun { get; set; }
+
         public int BalancesCreated { get; set; }
         public int BalancesUpdated { get; set; }
+        public int CatchUpEntries { get; set; }
+        public List<string> CatchUpSkippedPeriods { get; } = [];
+    }
+
+    private sealed record CatchUpCandidate(LeaveAccrualRun Run, bool IsNew);
+
+    private sealed class CatchUpResult
+    {
+        public int Entries { get; set; }
+        public HashSet<int> EmployeeIds { get; } = [];
+        public HashSet<LeaveAccrualPeriod> Periods { get; } = [];
+    }
+
+    /// <summary>What one accrual call has loaded and changed so far.</summary>
+    private sealed class WorkContext
+    {
+        private readonly Dictionary<(int EmployeeId, int LeaveTypeId), List<LeaveAccrualPeriod>> _accrued = new();
+
+        public WorkContext(int organizationId, DateTime now, int? userId)
+        {
+            OrganizationId = organizationId;
+            Now = now;
+            UserId = userId;
+        }
+
+        public int OrganizationId { get; }
+        public DateTime Now { get; }
+        public int? UserId { get; }
+        public Dictionary<(int EmployeeId, int LeaveTypeId), LeaveBalance> Balances { get; } = new();
+        public HashSet<LeaveBalance> CreatedThisCall { get; } = new(ReferenceEqualityComparer.Instance);
+        public HashSet<LeaveBalance> MarkedForUpdate { get; } = new(ReferenceEqualityComparer.Instance);
+        public Dictionary<int, DateTime> ReturnedOn { get; } = new();
+
+        public void AddAccruedPeriod(int employeeId, int leaveTypeId, LeaveAccrualPeriod period)
+        {
+            if (!_accrued.TryGetValue((employeeId, leaveTypeId), out var periods))
+            {
+                periods = [];
+                _accrued[(employeeId, leaveTypeId)] = periods;
+            }
+
+            periods.Add(period);
+        }
+
+        public bool HasAccruedPeriod(int employeeId, int leaveTypeId, LeaveAccrualPeriod period)
+            => _accrued.TryGetValue((employeeId, leaveTypeId), out var periods)
+               && periods.Any(x => period.Overlaps(x.Start, x.End));
     }
 }

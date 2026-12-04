@@ -64,7 +64,10 @@ public class LeaveAccrualServiceYearResetTests
         _balanceRepository.Object,
         _employeeRepository.Object,
         _runRepository.Object,
-        _identityContext.Object);
+        new FakeLeaveLedgerRepository(),
+        new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>().Object,
+        _identityContext.Object,
+        TimeProvider.System);
 
     private static RunLeaveYearResetRequestModel ResetRequest(int organizationId = OrganizationId) => new()
     {

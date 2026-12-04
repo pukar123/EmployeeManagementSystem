@@ -37,6 +37,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc.Authorization;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using MongoDB.Driver;
@@ -192,6 +193,7 @@ try
     builder.Services.AddScoped<ILeaveRequestRepository, LeaveRequestRepository>();
     builder.Services.AddScoped<ILeaveRequestAttachmentRepository, LeaveRequestAttachmentRepository>();
     builder.Services.AddScoped<ILeavePolicyRuleRepository, LeavePolicyRuleRepository>();
+    builder.Services.AddScoped<ILeaveLedgerRepository, LeaveLedgerRepository>();
     builder.Services.AddScoped<IAttendanceAdminAccessService, AttendanceAdminAccessService>();
     builder.Services.AddScoped<IAttendanceEmployeeAccessService, AttendanceEmployeeAccessService>();
     builder.Services.AddScoped<IAttendanceService, AttendanceService>();
@@ -207,6 +209,10 @@ try
     builder.Services.AddScoped<ILeaveAttachmentService, LeaveAttachmentService>();
     builder.Services.AddScoped<ILeaveAccrualService, LeaveAccrualService>();
     builder.Services.AddScoped<ILeaveImportService, LeaveImportService>();
+    builder.Services.AddScoped<ILeaveLedgerService, LeaveLedgerService>();
+    // B17: accrual catch-up dates and ledger backfill dates read the clock through TimeProvider (also used by User
+    // Management), so tests can fix "today".
+    builder.Services.TryAddSingleton(TimeProvider.System);
     builder.Services.AddScoped<ITaskService, TaskService>();
     builder.Services.AddScoped<IOnboardingChecklistTemplateService, OnboardingChecklistTemplateService>();
     builder.Services.AddScoped<IOnboardingChecklistService, OnboardingChecklistService>();

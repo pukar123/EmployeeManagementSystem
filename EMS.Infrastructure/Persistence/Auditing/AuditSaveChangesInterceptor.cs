@@ -13,6 +13,10 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
     private static readonly HashSet<string> ExcludedEntityNames = new(StringComparer.Ordinal)
     {
         nameof(AuditTrailEntry),
+
+        // B17: a ledger entry is itself the record of who changed a balance, when, why and with which inputs. The
+        // balance change it accompanies is still audited.
+        nameof(LeaveLedgerEntry),
     };
 
     private readonly IAuditContextAccessor _auditContextAccessor;

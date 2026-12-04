@@ -35,6 +35,19 @@ public static class LeaveAccrualMessages
     public static string PartlyAccrued(string alreadyAccruedPeriods)
         => $"Accrual completed for the other leave types. Already accrued for {alreadyAccruedPeriods}; those balances were not changed.";
 
+    /// <summary>
+    /// B17: the current period was already accrued, but people who started or returned since were caught up, e.g.
+    /// "Already accrued for 1–30 November 2026. 1 employee(s) who started or returned since were accrued for 1–30 November 2026."
+    /// </summary>
+    public static string AlreadyAccruedWithCatchUp(string periods, int employeesCaughtUp, string catchUpPeriods)
+        => $"Already accrued for {periods}.{CatchUpSentence(employeesCaughtUp, catchUpPeriods)}";
+
+    /// <summary>B17: the catch-up sentence appended to the other accrual messages, with a leading space.</summary>
+    public static string CatchUpSentence(int employeesCaughtUp, string catchUpPeriods)
+        => string.Create(
+            CultureInfo.InvariantCulture,
+            $" {employeesCaughtUp} employee(s) who started or returned since were accrued for {catchUpPeriods}.");
+
     /// <summary>e.g. "The leave year starting 1 July 2027 has already been reset; no balances were changed."</summary>
     public static string AlreadyReset(DateTime leaveYearStart)
         => string.Create(

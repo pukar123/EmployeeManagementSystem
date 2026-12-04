@@ -60,7 +60,9 @@ public class LeaveRequestServiceTests
             leaveTypeRepo.Object,
             employeeRepo.Object,
             leaveEmployeeAccess.Object,
-            CreateNotificationProducer());
+            CreateNotificationProducer(),
+            new EMS.Application.UnitTests.Leave.FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         var request = new CreateLeaveRequestRequestModel
         {
@@ -110,7 +112,9 @@ public class LeaveRequestServiceTests
             leaveTypeRepo.Object,
             employeeRepo.Object,
             leaveEmployeeAccess.Object,
-            CreateNotificationProducer());
+            CreateNotificationProducer(),
+            new EMS.Application.UnitTests.Leave.FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         var request = new CreateLeaveRequestRequestModel
         {
@@ -151,7 +155,9 @@ public class LeaveRequestServiceTests
             leaveTypeRepo.Object,
             employeeRepo.Object,
             leaveEmployeeAccess.Object,
-            CreateNotificationProducer());
+            CreateNotificationProducer(),
+            new EMS.Application.UnitTests.Leave.FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         var result = await sut.GetAdminSummaryAsync(9, new DateTime(2026, 5, 2), CancellationToken.None);
 
@@ -182,7 +188,9 @@ public class LeaveRequestServiceTests
             leaveTypeRepo.Object,
             employeeRepo.Object,
             leaveEmployeeAccess.Object,
-            CreateNotificationProducer());
+            CreateNotificationProducer(),
+            new EMS.Application.UnitTests.Leave.FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         var ex = Assert.ThrowsAsync<BusinessRuleException>(async () =>
             await sut.GetAdminSummaryAsync(0, DateTime.UtcNow, CancellationToken.None));
@@ -291,7 +299,9 @@ public class LeaveRequestServiceTests
             new Mock<ILeaveTypeRepository>().Object,
             new Mock<IBaseRepository<Employee>>().Object,
             leaveEmployeeAccess.Object,
-            CreateNotificationProducer());
+            CreateNotificationProducer(),
+            new EMS.Application.UnitTests.Leave.FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         return (sut, requestRepo, balanceRepo, request, balance);
     }

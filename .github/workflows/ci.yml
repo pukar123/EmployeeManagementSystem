@@ -294,6 +294,55 @@ jobs:
             failed=1
           fi
 
+          # B17: the append-only leave ledger. Columns (name|type|max length|nullable), indexes (name|is_unique|has_filter),
+          # check constraints, the enabled INSTEAD OF UPDATE, DELETE trigger, and the RecordsLedgerEntries run flag.
+          expected_ledger_columns=$'Amount|decimal(10,2)|-1|NO\nEffectiveDate|date|-1|NO\nEmployeeId|int|-1|NO\nEntryType|int|-1|NO\nId|bigint|-1|NO\nInputsJson|nvarchar|2000|YES\nLeaveAccrualRunId|int|-1|YES\nLeaveBalanceId|int|-1|NO\nLeavePolicyRuleId|int|-1|YES\nLeaveRequestId|int|-1|YES\nLeaveTypeId|int|-1|NO\nNote|nvarchar|500|YES\nOrganizationId|int|-1|NO\nPeriodEndDate|date|-1|YES\nPeriodStartDate|date|-1|YES\nRecordedAtUtc|datetime2|-1|NO\nRecordedByUserId|int|-1|YES\nSource|int|-1|NO'
+          actual_ledger_columns=$(query "SELECT COLUMN_NAME, DATA_TYPE + CASE WHEN DATA_TYPE = 'decimal' THEN '(' + CAST(NUMERIC_PRECISION AS varchar(5)) + ',' + CAST(NUMERIC_SCALE AS varchar(5)) + ')' ELSE '' END, ISNULL(CHARACTER_MAXIMUM_LENGTH, -1), IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'org' AND TABLE_NAME = 'LeaveLedgerEntries' ORDER BY COLUMN_NAME;" | tr -d '\r')
+          if [ "$actual_ledger_columns" = "$expected_ledger_columns" ]; then
+            echo "::notice title=LeaveLedgerEntries columns::${actual_ledger_columns//$'\n'/'%0A'}"
+          else
+            echo "::error title=LeaveLedgerEntries columns do not match::Expected%0A${expected_ledger_columns//$'\n'/'%0A'}%0AActual%0A${actual_ledger_columns//$'\n'/'%0A'}"
+            failed=1
+          fi
+
+          expected_ledger_indexes=$'IX_LeaveLedgerEntries_EmployeeId|0|0\nIX_LeaveLedgerEntries_LeaveAccrualRunId|0|0\nIX_LeaveLedgerEntries_LeaveBalanceId_EffectiveDate|0|0\nIX_LeaveLedgerEntries_LeaveTypeId|0|0\nIX_LeaveLedgerEntries_OrganizationId|0|0\nUX_LeaveLedgerEntries_Opening|1|1\nUX_LeaveLedgerEntries_Request|1|1\nUX_LeaveLedgerEntries_Run|1|1'
+          actual_ledger_indexes=$(query "SELECT i.name, CAST(i.is_unique AS int), CAST(i.has_filter AS int) FROM sys.indexes i WHERE i.object_id = OBJECT_ID(N'[org].[LeaveLedgerEntries]') AND i.is_primary_key = 0 AND i.name IS NOT NULL ORDER BY i.name;" | tr -d '\r')
+          if [ "$actual_ledger_indexes" = "$expected_ledger_indexes" ]; then
+            echo "::notice title=LeaveLedgerEntries indexes::${actual_ledger_indexes//$'\n'/'%0A'}"
+          else
+            echo "::error title=LeaveLedgerEntries indexes do not match::Expected%0A${expected_ledger_indexes//$'\n'/'%0A'}%0AActual%0A${actual_ledger_indexes//$'\n'/'%0A'}"
+            failed=1
+          fi
+
+          expected_ledger_checks=$'CK_LeaveLedgerEntries_AccrualPeriod\nCK_LeaveLedgerEntries_AmountSign\nCK_LeaveLedgerEntries_Cause\nCK_LeaveLedgerEntries_EntryType'
+          actual_ledger_checks=$(query "SELECT name FROM sys.check_constraints WHERE parent_object_id = OBJECT_ID(N'[org].[LeaveLedgerEntries]') ORDER BY name;" | tr -d '\r')
+          if [ "$actual_ledger_checks" = "$expected_ledger_checks" ]; then
+            echo "::notice title=LeaveLedgerEntries check constraints::${actual_ledger_checks//$'\n'/'%0A'}"
+          else
+            echo "::error title=LeaveLedgerEntries check constraints do not match::Expected%0A${expected_ledger_checks//$'\n'/'%0A'}%0AActual%0A${actual_ledger_checks//$'\n'/'%0A'}"
+            failed=1
+          fi
+
+          # name|is_instead_of_trigger|is_disabled|events
+          expected_ledger_trigger='TR_LeaveLedgerEntries_AppendOnly|1|0|DELETE,UPDATE'
+          actual_ledger_trigger=$(query "SELECT t.name, CAST(t.is_instead_of_trigger AS int), CAST(t.is_disabled AS int), (SELECT STRING_AGG(e.type_desc, ',') WITHIN GROUP (ORDER BY e.type_desc) FROM sys.trigger_events e WHERE e.object_id = t.object_id) FROM sys.triggers t WHERE t.parent_id = OBJECT_ID(N'[org].[LeaveLedgerEntries]') ORDER BY t.name;" | tr -d '\r')
+          if [ "$actual_ledger_trigger" = "$expected_ledger_trigger" ]; then
+            echo "::notice title=LeaveLedgerEntries trigger::$actual_ledger_trigger"
+          else
+            echo "::error title=LeaveLedgerEntries trigger does not match::Expected $expected_ledger_trigger; actual '$actual_ledger_trigger'"
+            failed=1
+          fi
+
+          # name|type|is_nullable|default is 0
+          expected_run_flag='RecordsLedgerEntries|bit|0|1'
+          actual_run_flag=$(query "SELECT c.name, ty.name, CAST(c.is_nullable AS int), CASE WHEN OBJECT_DEFINITION(c.default_object_id) LIKE '%0%' AND OBJECT_DEFINITION(c.default_object_id) NOT LIKE '%1%' THEN 1 ELSE 0 END FROM sys.columns c JOIN sys.types ty ON ty.user_type_id = c.user_type_id WHERE c.object_id = OBJECT_ID(N'[org].[LeaveAccrualRuns]') AND c.name = 'RecordsLedgerEntries';" | tr -d '\r')
+          if [ "$actual_run_flag" = "$expected_run_flag" ]; then
+            echo "::notice title=LeaveAccrualRuns.RecordsLedgerEntries::$actual_run_flag"
+          else
+            echo "::error title=LeaveAccrualRuns.RecordsLedgerEntries does not match::Expected $expected_run_flag; actual '$actual_run_flag'"
+            failed=1
+          fi
+
           # Migration history: one row per migration class, newest last.
           migrations_dir="$GITHUB_WORKSPACE/EMS.Domain/Database/Migrations"
           expected_count=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | wc -l)

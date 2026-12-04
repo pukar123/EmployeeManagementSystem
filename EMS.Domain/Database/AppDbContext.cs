@@ -31,6 +31,7 @@ namespace EMS.Domain.Database
         public DbSet<DbModels.LeavePolicyRule> LeavePolicyRules { get; set; }
         public DbSet<DbModels.LeaveBalance> LeaveBalances { get; set; }
         public DbSet<DbModels.LeaveAccrualRun> LeaveAccrualRuns { get; set; }
+        public DbSet<DbModels.LeaveLedgerEntry> LeaveLedgerEntries { get; set; }
         public DbSet<DbModels.LeaveRequest> LeaveRequests { get; set; }
         public DbSet<DbModels.LeaveRequestAttachment> LeaveRequestAttachments { get; set; }
         public DbSet<DbModels.TaskItem> TaskItems { get; set; }

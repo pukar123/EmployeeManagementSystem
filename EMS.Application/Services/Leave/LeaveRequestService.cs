@@ -1,6 +1,8 @@
 using EMS.Application.DTOs.Leave;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Authorization;
 using EMS.Application.Services.Notifications;
+using EMS.Domain.Database.Configurations;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
@@ -17,6 +19,8 @@ public sealed class LeaveRequestService : ILeaveRequestService
     private readonly IBaseRepository<Employee> _employeeRepository;
     private readonly ILeaveEmployeeAccessService _leaveEmployeeAccess;
     private readonly IEmsNotificationProducer _notificationProducer;
+    private readonly ILeaveLedgerRepository _ledgerRepository;
+    private readonly IIdentityContext _identityContext;
 
     public LeaveRequestService(
         ILeaveRequestRepository leaveRequestRepository,
@@ -24,7 +28,9 @@ public sealed class LeaveRequestService : ILeaveRequestService
         ILeaveTypeRepository leaveTypeRepository,
         IBaseRepository<Employee> employeeRepository,
         ILeaveEmployeeAccessService leaveEmployeeAccess,
-        IEmsNotificationProducer notificationProducer)
+        IEmsNotificationProducer notificationProducer,
+        ILeaveLedgerRepository ledgerRepository,
+        IIdentityContext identityContext)
     {
         _leaveRequestRepository = leaveRequestRepository;
         _leaveBalanceRepository = leaveBalanceRepository;
@@ -32,6 +38,8 @@ public sealed class LeaveRequestService : ILeaveRequestService
         _employeeRepository = employeeRepository;
         _leaveEmployeeAccess = leaveEmployeeAccess;
         _notificationProducer = notificationProducer;
+        _ledgerRepository = ledgerRepository;
+        _identityContext = identityContext;
     }
 
     public async Task<IReadOnlyList<LeaveRequestResponseModel>> GetByEmployeeAsync(
@@ -186,9 +194,16 @@ public sealed class LeaveRequestService : ILeaveRequestService
                 cancellationToken);
             if (balance is not null)
             {
+                var usedBefore = balance.UsedAmount;
                 balance.UsedAmount = Math.Max(0m, balance.UsedAmount - entity.RequestedAmount);
                 balance.UpdatedAtUtc = now;
                 _leaveBalanceRepository.Update(balance);
+
+                // B17: the Refund records what was actually restored (the clamp is kept, D15); nothing restored, no entry.
+                var refund = LeaveLedgerWriter.Refund(
+                    balance, entity, usedBefore, balance.UsedAmount, now, _identityContext.GetCurrent()?.UserId);
+                if (refund is not null)
+                    await _ledgerRepository.AddAsync(refund, cancellationToken);
             }
         }
 
@@ -207,6 +222,11 @@ public sealed class LeaveRequestService : ILeaveRequestService
             // The request or (when cancelling approved leave) its balance was changed by someone else first (B12).
             throw new BusinessRuleException(
                 LeaveApprovalMessages.ForConcurrencyConflict(ex.Entries.Select(entry => entry.Entity)));
+        }
+        catch (DbUpdateException ex) when (ex.InnerException?.Message.Contains(LeaveLedgerEntryConfiguration.RequestIndexName, StringComparison.Ordinal) == true)
+        {
+            // B17 backstop: the request already has its Refund entry (normally the request's RowVersion clashes first).
+            throw new BusinessRuleException(LeaveApprovalMessages.ConcurrencyConflict);
         }
     }
 
@@ -257,11 +277,7 @@ public sealed class LeaveRequestService : ILeaveRequestService
         if (overlappingExists)
             throw new BusinessRuleException("Requested date range overlaps an existing leave request.");
 
-        var available = balance.OpeningBalance
-            + balance.AccruedAmount
-            + balance.AdjustedAmount
-            + balance.CarryForwardAmount
-            - balance.UsedAmount;
+        var available = LeaveBalanceMath.Available(balance);
 
         if (requestedAmount > available)
             throw new BusinessRuleException("Insufficient leave balance for this request.");
