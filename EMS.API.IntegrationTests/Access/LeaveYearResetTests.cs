@@ -33,8 +33,23 @@ public sealed class LeaveYearResetTests : AccessTestFixture
     ];
 
     [OneTimeSetUp]
-    public Task AddYearResetRowsAsync()
-        => Factory.ChangeDatabaseAsync(LeaveYearResetSeed.AddRowsAsync);
+    public async Task AddYearResetRowsAsync()
+    {
+        await Factory.ChangeDatabaseAsync(LeaveYearResetSeed.AddRowsAsync);
+
+        // B17 (L-I7): the year-end balances get their opening entries (15, −3 and 15), so the reset can be checked
+        // against the ledger.
+        await ExpectStatusAsync(TestUsers.Admin, HttpMethod.Post, "/api/LeaveLedger/backfill", HttpStatusCode.OK,
+            new LeaveLedgerBackfillRequestModel { OrganizationId = LeaveYearResetSeed.OrganizationId, DryRun = false });
+    }
+
+    [TearDown]
+    public async Task LedgerStillMatchesAsync()
+    {
+        // B17 (L-I7): after the reset, each balance equals the sum of its entries (opening, then Forfeit, YearEndClose
+        // and CarryForward).
+        await LedgerAssert.MatchesBalancesAsync(Factory, LeaveYearResetSeed.OrganizationId);
+    }
 
     [Test]
     [Order(1)]

@@ -15,9 +15,15 @@ namespace EMS.API.IntegrationTests.SqlServer;
 /// can be checked by value). The save's <c>RowVersion</c> check then fails.</item>
 /// <item><see cref="ArmAccrualRunInsert"/>: fires on the next save that adds an accrual run record for that organisation,
 /// and inserts a run record for the same leave type and period first, so the save hits the unique index.</item>
+/// <item><see cref="ArmBalanceTouch"/> (B17): like <see cref="Arm{TEntity}"/> for a balance, but changes only
+/// <c>UpdatedAtUtc</c> (and so the row version), never an amount, so the balance still equals its ledger entries.</item>
+/// <item><see cref="ArmLedgerAccrualInsert"/> (B17): fires on the next save that adds a catch-up accrual entry for that
+/// balance and run, and first writes the same entry and adds its amount to the balance (another catch-up saved first),
+/// so the save meets the row version or the <c>UX_LeaveLedgerEntries_Run</c> index.</item>
 /// </list>
 /// It runs in <see cref="SavingChangesAsync"/>, before EF Core opens its transaction, so there is no lock wait and no
-/// timing: the clash is certain. It asserts it changed exactly one row, records what it fired for, then disarms itself.
+/// timing: the clash is certain. It asserts it changed the expected number of rows, records what it fired for, then
+/// disarms itself.
 /// All SQL text is fixed here; only typed parameters vary.
 /// </summary>
 public sealed class OneShotClashInterceptor : SaveChangesInterceptor
@@ -33,6 +39,18 @@ public sealed class OneShotClashInterceptor : SaveChangesInterceptor
         "[LeavePolicyRuleId], [PeriodStartDate], [PeriodEndDate], [AsOfDate], [EmployeesProcessed], [BalancesCreated], " +
         "[BalancesUpdated], [CompletedAtUtc], [CompletedByUserId]) " +
         "VALUES (@organizationId, @leaveTypeId, 1, 1, NULL, @start, @end, @start, 0, 0, 0, @now, NULL)";
+
+    private const string LeaveBalanceTouchSql =
+        "UPDATE [org].[LeaveBalances] SET [UpdatedAtUtc] = @now WHERE [Id] = @id";
+
+    // B17: another catch-up for the same balance and run, saved first: the entry and its balance change together.
+    private const string LedgerAccrualInsertSql =
+        "INSERT INTO [org].[LeaveLedgerEntries] ([OrganizationId], [LeaveBalanceId], [EmployeeId], [LeaveTypeId], [EntryType], " +
+        "[Amount], [EffectiveDate], [RecordedAtUtc], [Source], [LeaveAccrualRunId], [PeriodStartDate], [PeriodEndDate]) " +
+        "SELECT b.[OrganizationId], b.[Id], b.[EmployeeId], b.[LeaveTypeId], 2, @amount, r.[PeriodEndDate], @now, 5, r.[Id], " +
+        "r.[PeriodStartDate], r.[PeriodEndDate] FROM [org].[LeaveBalances] b CROSS JOIN [org].[LeaveAccrualRuns] r " +
+        "WHERE b.[Id] = @balanceId AND r.[Id] = @runId; " +
+        "UPDATE [org].[LeaveBalances] SET [AccruedAmount] = [AccruedAmount] + @amount, [UpdatedAtUtc] = @now WHERE [Id] = @balanceId;";
 
     private readonly string _connectionString;
     private ArmedClash? _armed;
@@ -52,6 +70,44 @@ public sealed class OneShotClashInterceptor : SaveChangesInterceptor
     /// <summary>The <see cref="FiredFor"/> text for an accrual run insert.</summary>
     public static string AccrualRunTarget(int organizationId, int leaveTypeId)
         => $"{nameof(LeaveAccrualRun)} org {organizationId} leave type {leaveTypeId}";
+
+    /// <summary>The <see cref="FiredFor"/> text for a ledger accrual insert.</summary>
+    public static string LedgerAccrualTarget(int balanceId, int runId)
+        => $"{nameof(LeaveLedgerEntry)} balance {balanceId} run {runId}";
+
+    /// <summary>
+    /// B17: arms a clash for the next save that modifies balance <paramref name="balanceId"/> that changes only its
+    /// <c>UpdatedAtUtc</c> (the row version still changes), so the ledger stays consistent.
+    /// </summary>
+    public void ArmBalanceTouch(int balanceId)
+        => Arm(new ArmedClash(
+            Target<LeaveBalance>(balanceId),
+            context => context.ChangeTracker.Entries<LeaveBalance>()
+                .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == balanceId),
+            LeaveBalanceTouchSql,
+            command => command.Parameters.Add(new SqlParameter("@id", System.Data.SqlDbType.Int) { Value = balanceId })));
+
+    /// <summary>
+    /// B17: arms a clash for the next save that adds a catch-up accrual entry for <paramref name="balanceId"/> and run
+    /// <paramref name="runId"/>. The same entry (for <paramref name="amount"/>) and its balance change are saved first
+    /// from a separate connection.
+    /// </summary>
+    public void ArmLedgerAccrualInsert(int balanceId, int runId, decimal amount)
+        => Arm(new ArmedClash(
+            LedgerAccrualTarget(balanceId, runId),
+            context => context.ChangeTracker.Entries<LeaveLedgerEntry>()
+                .Any(entry => entry.State == EntityState.Added
+                              && entry.Entity.EntryType == LeaveLedgerEntryType.Accrual
+                              && entry.Entity.LeaveBalanceId == balanceId
+                              && entry.Entity.LeaveAccrualRunId == runId),
+            LedgerAccrualInsertSql,
+            command =>
+            {
+                command.Parameters.Add(new SqlParameter("@balanceId", System.Data.SqlDbType.Int) { Value = balanceId });
+                command.Parameters.Add(new SqlParameter("@runId", System.Data.SqlDbType.Int) { Value = runId });
+                command.Parameters.Add(new SqlParameter("@amount", System.Data.SqlDbType.Decimal) { Precision = 10, Scale = 2, Value = amount });
+            },
+            ExpectedRows: 2));
 
     /// <summary>Arms the clash for the next save that modifies the <typeparamref name="TEntity"/> row <paramref name="id"/>.</summary>
     public void Arm<TEntity>(int id) where TEntity : class
@@ -103,8 +159,8 @@ public sealed class OneShotClashInterceptor : SaveChangesInterceptor
             command.Parameters.Add(new SqlParameter("@now", System.Data.SqlDbType.DateTime2) { Value = DateTime.UtcNow });
             armed.AddParameters(command);
             var rows = await command.ExecuteNonQueryAsync(cancellationToken);
-            if (rows != 1)
-                throw new InvalidOperationException($"The test clash changed {rows} rows for {armed.Target}; expected 1.");
+            if (rows != armed.ExpectedRows)
+                throw new InvalidOperationException($"The test clash changed {rows} rows for {armed.Target}; expected {armed.ExpectedRows}.");
 
             Volatile.Write(ref _firedFor, armed.Target);
         }
@@ -122,5 +178,6 @@ public sealed class OneShotClashInterceptor : SaveChangesInterceptor
         string Target,
         Func<DbContext, bool> Matches,
         string Sql,
-        Action<SqlCommand> AddParameters);
+        Action<SqlCommand> AddParameters,
+        int ExpectedRows = 1);
 }

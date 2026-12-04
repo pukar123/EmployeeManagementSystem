@@ -14,6 +14,7 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
     private static readonly string EmployeePortal = "/api/EmployeePortal";
     private static readonly string AdminMenuAccess = "/api/RoleKeyPermissions/ADMIN";
     private static readonly string ManagerTeamInO1 = $"/api/Manager/team?organizationId={TestSeed.O1.Id}";
+    private static readonly string LeaveLedgerConsistency = "/api/LeaveLedger/consistency";
 
     private static string EmployeeProfile(SeededEmployee employee) => $"/api/Employees/{employee.EmployeeId}/profile";
 
@@ -27,6 +28,12 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
         yield return Case("C9", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, EmployeeProfile(TestSeed.E1), HttpStatusCode.OK);
         yield return Case("C10", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, EmployeeProfile(TestSeed.E2), HttpStatusCode.Forbidden);
         yield return Case("C11", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, ManagerTeamInO1, HttpStatusCode.OK);
+
+        // B17: the leave ledger consistency check is for full admins only (AdminAccess).
+        yield return Case("B17", TestUsers.Admin, HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.OK);
+        yield return Case("B17", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17", TestUsers.Anonymous, HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Unauthorized);
     }
 
     [TestCaseSource(nameof(StatusCases))]

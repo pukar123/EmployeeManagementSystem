@@ -10,6 +10,7 @@ All leave endpoints below require authenticated access.
 - A `Pending` or `ModifiedPending` request can be approved or rejected; any other status answers 400 ("Only pending leave requests can be approved or rejected.").
 - **Who may decide:** a **leave admin**, or the employee's **current direct manager**, in the same organisation. Nobody may decide their own request, and the reviewer must have a linked employee record.
 - **Approve** re-checks the balance and adds the amount to the balance's `UsedAmount` in the same save. **Cancelling** an approved request gives the amount back.
+- **Leave ledger (B17):** every balance change also writes an entry to `org.LeaveLedgerEntries` in the same save: `Taken` on approval, `Refund` on cancelling approved leave (the amount actually restored), `Accrual` for accrual runs and catch-ups, and `Forfeit`, `YearEndClose` and `CarryForward` for a year reset. Entries are never changed or deleted. There is no read endpoint for entries yet (B18).
 - Approving sends the `leave.approved` notification and rejecting sends `leave.rejected` to the requesting employee.
 - Leave admin operations (leave types and policy rules changes, summary, imports, accrual and year reset) need the leave-admin policy.
 - All leave controllers return error payloads in the shape:
@@ -62,10 +63,17 @@ All leave endpoints below require authenticated access.
 
 ### Leave Operations (leave admin; API only, no screen or scheduler)
 
-- `POST /api/LeaveOperations/accrual/run`
-- `POST /api/LeaveOperations/year-reset/run`
+- `POST /api/LeaveOperations/accrual/run` — B17: every call also catches up active employees who started or returned after an earlier ledger-era period of the current leave year. The result has `employeesCaughtUp` and, per leave type, `catchUpEntries` and `catchUpSkippedPeriods` (periods whose rule was deleted). `alreadyAccrued` keeps its B12 meaning (no current-period accrual happened); when someone was caught up the message ends "… employee(s) who started or returned since were accrued for …".
+- `POST /api/LeaveOperations/year-reset/run` — B17: the carry-forward cap comes from the rule in effect on the last day of the year being closed.
 
 See [leave-accrual-runs-backfill.md](leave-accrual-runs-backfill.md) and [leave-year-reset-correction.md](leave-year-reset-correction.md).
+
+### Leave Ledger (full Admin only, `AdminAccess`; B17)
+
+- `GET /api/LeaveLedger/consistency?organizationId={id}` (organisation optional) — compares each balance's stored available amount with the sum of its ledger entries: `checkedAtUtc`, `balancesChecked`, `balancesMatching`, `balancesWithDifference`, `itemsTruncated` and up to 500 `items` (`balanceId`, `organizationId`, `employeeId`, `employeeNumber`, `employeeName`, `leaveTypeId`, `leaveTypeName`, `storedBalance`, `ledgerTotal`, `difference`, `hasOpeningEntry`, `looksDoubledFromOldReset`, `problem` = `NoOpeningEntry` or `Difference`).
+- `POST /api/LeaveLedger/backfill` — body `{ "organizationId": null, "dryRun": true, "acceptFlaggedBalanceIds": [] }` (`dryRun` defaults to true). Writes one `Opening` entry per balance that needs one, in one save, or only reports on a dry run. Result: `dryRun`, `balancesExamined`, `openingEntriesCreated`, `alreadyHadOpening`, `notNeeded`, `flaggedSkipped` and `flaggedAccepted` (`balanceId`, `organizationId`, `employeeNumber`, `employeeName`, `leaveTypeName`, `openingBalance`, `carryForwardAmount`, `availableNow`, `availableIfCorrected`), and `consistencyAfter` (the check's counts; null on a dry run). 409 when a balance changed while it was saving (nothing saved; run it again).
+
+See [leave-ledger-backfill.md](leave-ledger-backfill.md).
 
 ### Leave Imports
 
@@ -75,5 +83,5 @@ See [leave-accrual-runs-backfill.md](leave-accrual-runs-backfill.md) and [leave-
 
 - `404 Not Found`: target entity does not exist.
 - `403 Forbidden`: the caller may not see or decide this request (not a leave admin or the current direct manager, own request, or no linked employee record).
-- `409 Conflict`: the request or the balance was changed by someone else at the same time (for example two decisions at once, or the balance changed); reload and try again.
+- `409 Conflict`: the request or the balance was changed by someone else at the same time (for example two decisions at once, or the balance changed); reload and try again. The same applies to accrual, year reset and the ledger backfill (nothing is saved; run it again).
 - `400 Bad Request`: business rule or validation failure (for example not pending, insufficient balance, missing rejection reason, comment too long).
