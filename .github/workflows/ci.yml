@@ -639,6 +639,27 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      - name: TEMP probe image pullability
+        run: |
+          out=""
+          refs=$(grep -hoE '(mcr\.microsoft\.com/[^ ]+|mongo(-express)?:[^ ]+|node:[^ ]+)@sha256:[0-9a-f]{64}' docker-compose.yml */Dockerfile */*/Dockerfile .github/workflows/ci.yml | sort -u)
+          for r in $refs; do
+            tag=${r%@*}
+            if docker buildx imagetools inspect "$r" >/dev/null 2>&1; then pin=OK; else pin=GONE; fi
+            cur=$(docker buildx imagetools inspect "$tag" 2>/dev/null | awk '/^Digest:/{print $2}')
+            out+="$pin $r | current $tag = $cur"$'\n'
+          done
+          cus=$(curl -fsSL https://mcr.microsoft.com/v2/mssql/server/tags/list | jq -r '.tags[]' | grep -E '^2022-CU[0-9]+-ubuntu-22\.04$' | sort -V | tail -4)
+          for t in $cus; do
+            d=$(docker buildx imagetools inspect "mcr.microsoft.com/mssql/server:$t" 2>/dev/null | awk '/^Digest:/{print $2}')
+            out+="CU mcr.microsoft.com/mssql/server:$t = $d"$'\n'
+          done
+          d=$(docker buildx imagetools inspect mcr.microsoft.com/mssql/server:2022-latest --raw 2>/dev/null | head -c 600 | tr '\n' ' ')
+          out+="raw2022latest $d"$'\n'
+          out=${out//'%'/'%25'}; out=${out//$'\n'/'%0A'}
+          echo "::notice title=TEMP probe::$out"
+          exit 1
+
       # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
       # to a commit SHA.
       - name: Check images and actions are pinned
