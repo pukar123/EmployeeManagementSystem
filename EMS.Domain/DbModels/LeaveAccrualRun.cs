@@ -40,6 +40,13 @@ public class LeaveAccrualRun
     /// <summary>User Management user id of the caller, when known. No foreign key (separate database).</summary>
     public int? CompletedByUserId { get; set; }
 
+    /// <summary>
+    /// True when this run wrote leave ledger entries (B17 and later). Runs recorded before the ledger, and the records
+    /// inserted by <c>docs/leave-accrual-runs-backfill.md</c>, keep false (the column defaults to 0), so the per-employee
+    /// catch-up never treats their periods as missed.
+    /// </summary>
+    public bool RecordsLedgerEntries { get; set; }
+
     public Organization Organization { get; set; } = null!;
     public LeaveType? LeaveType { get; set; }
 }

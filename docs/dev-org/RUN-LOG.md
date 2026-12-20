@@ -255,3 +255,20 @@
   - Update the Project's own copy of DEV-ORG.md after merge (Redis removed).
   - Important correction: changing the sign-in key does not sign anyone out. Until the "sign everyone out" action exists (B46), changing passwords is what protects accounts.
   - Still open: change the old passwords and keys, turn on Dependabot alerts, consider moving B22 up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-20 — B17 Leave ledger foundation
+- Outcome: Done (2 build rounds; finished on 20 Dec after the nightly runs stopped on 5 Dec when a usage limit was hit mid-run)
+- What changed:
+  - Every change to a leave balance is now kept as a dated record that can never be edited or deleted: the starting balance, leave added each period, leave taken when approved, leave given back when cancelled, and at year end what was carried over and what was lost above the cap. Each record says what caused it, and it is saved at the same moment as the balance change, so the two can't drift apart.
+  - People hired or brought back part-way through a leave year now get the periods they missed for that year, worked out the same way as before.
+  - Leave rules can no longer have a negative rate or cap. The year-end reset uses the cap from the rule that was in force on the last day of the year, and it refuses to run while any balance still looks doubled from the old reset bug.
+  - Two admin tools: a check that the records add up to every balance, and a one-off step that creates starting records for existing balances (it only previews by default, sets aside balances that look doubled, and does nothing if run twice).
+  - Database change: a new leave-records table (applied and checked automatically on GitHub).
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green: 1147 .NET tests passed plus all 35 real SQL Server tests (including tests where two changes hit the same balance at once); migrations apply cleanly with no pending changes.
+- Reviewer: strengths — every balance change has its record in the same save, the year-end maths is right, and catch-up never adds leave twice. Three problems found were fixed before merge (negative rates, a future rule's cap, and resetting before the doubled-balance check). Remaining: three catch-up edge cases added to B42; small tidy-ups added to B46, including one rare case where the year-end reset could stay blocked.
+- PR: see the B17 pull request into development
+- Needs the CEO:
+  - After deploying, follow docs/leave-ledger-backfill.md once: preview the starting-records step, fix any balances it flags as doubled (or accept the ones that are genuinely right), then run it. The year-end reset won't run until this is done.
+  - Choices made with the recommended defaults (tell me if you want them different): at year end a negative balance is written off back to zero, as before; cancelling last year's leave after the reset gives back only part of it (full fix in B34); people restored from archive get the leave they missed.
+  - Still open: change the old passwords and keys from B14, turn on Dependabot alerts, add the README screenshots, consider moving B22 (Node) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.

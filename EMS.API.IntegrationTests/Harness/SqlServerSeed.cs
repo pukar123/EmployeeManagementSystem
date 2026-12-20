@@ -95,12 +95,16 @@ public sealed class SqlServerSeed
         return leaveType.Id;
     }
 
-    /// <summary>An active leave policy rule (B12): <paramref name="rate"/> per period, no proration, in effect from 1 January 2026.</summary>
+    /// <summary>
+    /// An active leave policy rule (B12): <paramref name="rate"/> per period, no proration, in effect from 1 January 2026,
+    /// with an optional carry-forward cap (B17).
+    /// </summary>
     public async Task<int> AddLeavePolicyRuleAsync(
         SeededOrganization organization,
         int leaveTypeId,
         decimal rate,
-        AccrualFrequency frequency = AccrualFrequency.Monthly)
+        AccrualFrequency frequency = AccrualFrequency.Monthly,
+        decimal? maximumCarryForward = null)
     {
         var now = DateTime.UtcNow;
         var rule = new LeavePolicyRule
@@ -110,6 +114,7 @@ public sealed class SqlServerSeed
             AccrualRatePerPeriod = rate,
             AccrualFrequency = frequency,
             EnableProration = false,
+            MaximumCarryForward = maximumCarryForward,
             IsActive = true,
             EffectiveFromDateUtc = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             CreatedAtUtc = now,

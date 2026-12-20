@@ -17,8 +17,10 @@
 
 services:
   sqlserver:
-    # mcr.microsoft.com/mssql/server:2022-latest, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
-    image: mcr.microsoft.com/mssql/server:2022-latest@sha256:4525e3efac9f3e241cb003bb2ff2a82818b502f37e12049d788b1a9fa7e13b7f
+    # mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04, pinned to its digest (resolved 2026-12-20, B15). A CU tag, not
+    # 2022-latest: Microsoft replaced the 2022-latest manifest and its old digest stopped resolving. Keep equal to the two
+    # service images in .github/workflows/ci.yml.
+    image: mcr.microsoft.com/mssql/server:2022-CU27-ubuntu-22.04@sha256:4402d880dd4c34bfa7d8705e56a86cd6c88da80a1f6bbbe741f999e76264a090
     container_name: ems-sqlserver-dev
     environment:
       ACCEPT_EULA: "Y"

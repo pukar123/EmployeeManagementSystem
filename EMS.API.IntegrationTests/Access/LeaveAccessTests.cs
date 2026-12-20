@@ -29,6 +29,8 @@ public sealed class LeaveAccessTests : AccessTestFixture
     private const string LeaveBulkImport = "/api/LeaveImports/bulk";
     private const string LeaveRequests = "/api/LeaveRequests";
     private const string Eligibility = "/api/EmployeePortal/eligibility";
+    private const string LedgerConsistency = "/api/LeaveLedger/consistency";
+    private const string LedgerBackfill = "/api/LeaveLedger/backfill";
 
     private string _privateRoot = string.Empty;
 
@@ -155,6 +157,22 @@ public sealed class LeaveAccessTests : AccessTestFixture
             new BulkLeaveImportRequestModel { OrganizationId = O1, Items = [] });
         yield return Case("B06-21", SettingsOnlyE2, HttpMethod.Post, LeaveTypes, HttpStatusCode.Forbidden);
         yield return Case("B06-21", leaveUser, HttpMethod.Post, LeaveTypes, HttpStatusCode.Forbidden);
+
+        // B17 L-I6 (AC 31): the leave ledger tools are for full admins only (AdminAccess), not leave admins, until B33
+        // limits leave admins to their organisation. The backfill body is a dry run, so the 200 writes nothing.
+        var backfillDryRun = new LeaveLedgerBackfillRequestModel();
+        yield return Case("B17-L-I6", admin, HttpMethod.Get, LedgerConsistency, HttpStatusCode.OK);
+        yield return Case("B17-L-I6", admin, HttpMethod.Post, LedgerBackfill, HttpStatusCode.OK, backfillDryRun);
+        yield return Case("B17-L-I6", officer, HttpMethod.Get, LedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17-L-I6", officer, HttpMethod.Post, LedgerBackfill, HttpStatusCode.Forbidden, backfillDryRun);
+        yield return Case("B17-L-I6", EmployeeE1, HttpMethod.Get, LedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17-L-I6", EmployeeE1, HttpMethod.Post, LedgerBackfill, HttpStatusCode.Forbidden, backfillDryRun);
+        yield return Case("B17-L-I6", manager, HttpMethod.Get, LedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17-L-I6", manager, HttpMethod.Post, LedgerBackfill, HttpStatusCode.Forbidden, backfillDryRun);
+        yield return Case("B17-L-I6", TestUsers.NoRole, HttpMethod.Get, LedgerConsistency, HttpStatusCode.Forbidden);
+        yield return Case("B17-L-I6", TestUsers.NoRole, HttpMethod.Post, LedgerBackfill, HttpStatusCode.Forbidden, backfillDryRun);
+        yield return Case("B17-L-I6", TestUsers.Anonymous, HttpMethod.Get, LedgerConsistency, HttpStatusCode.Unauthorized);
+        yield return Case("B17-L-I6", TestUsers.Anonymous, HttpMethod.Post, LedgerBackfill, HttpStatusCode.Unauthorized, backfillDryRun);
     }
 
     [TestCaseSource(nameof(StatusCases))]

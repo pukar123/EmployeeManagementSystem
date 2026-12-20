@@ -109,10 +109,12 @@ public sealed class LeaveConcurrencyTests : SqlServerTestFixture
         var stored = await Factory.QueryDatabaseAsync(db => db.LeaveRequests.AsNoTracking()
             .SingleAsync(r => r.Id == _clashRequestId));
         var usedAfter = await UsedAmountAsync(_clashBalanceId);
+        var ledgerEntries = await Factory.QueryDatabaseAsync(db => db.LeaveLedgerEntries.CountAsync(e => e.LeaveRequestId == _clashRequestId));
 
         Assert.Multiple(() =>
         {
             Assert.That(Clash.FiredFor, Is.EqualTo(OneShotClashInterceptor.Target<LeaveRequest>(_clashRequestId)), "The test clash must have run before the save.");
+            Assert.That(ledgerEntries, Is.EqualTo(0), "B17 AC 6: a request clash saves no Taken ledger entry either.");
             Assert.That(json.GetProperty("message").GetString(), Is.EqualTo(LeaveApprovalMessages.ConcurrencyConflict),
                 BodyMessage(manager, HttpMethod.Post, path, "message", "the concurrency conflict message", body));
             Assert.That(stored.Status, Is.EqualTo(LeaveRequestStatus.Pending), "The request must still be pending.");

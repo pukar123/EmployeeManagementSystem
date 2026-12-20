@@ -153,7 +153,9 @@ public class LeaveServiceAccessCheckTests
             new Mock<ILeaveTypeRepository>().Object,
             new Mock<IBaseRepository<Employee>>().Object,
             access.Object,
-            new Mock<IEmsNotificationProducer>().Object);
+            new Mock<IEmsNotificationProducer>().Object,
+            new FakeLeaveLedgerRepository(),
+            new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
         return (sut, access);
     }

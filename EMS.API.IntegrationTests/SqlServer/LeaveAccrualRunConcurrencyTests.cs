@@ -251,8 +251,10 @@ public sealed class LeaveAccrualRunConcurrencyTests : SqlServerTestFixture
 
         var after = await BalanceAsync(_runCollisionBalanceId);
         var runs = await RunCountAsync(_runCollisionOrg.Id, LeaveAccrualRunKind.Accrual, NovemberStart);
+        var ledgerEntries = await Factory.QueryDatabaseAsync(db => db.LeaveLedgerEntries.CountAsync(e => e.OrganizationId == _runCollisionOrg.Id));
         Assert.Multiple(() =>
         {
+            Assert.That(ledgerEntries, Is.EqualTo(0), "B17 AC 13: no ledger entries either");
             Assert.That(Clash.FiredFor, Is.EqualTo(OneShotClashInterceptor.AccrualRunTarget(_runCollisionOrg.Id, _runCollisionLeaveTypeId)), "the clash ran");
             Assert.That(json.GetProperty("message").GetString(), Is.EqualTo(LeaveAccrualMessages.AccrualRunCollision));
             Assert.That(after.AccruedAmount, Is.EqualTo(before.AccruedAmount), "balances unchanged");

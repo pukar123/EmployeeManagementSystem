@@ -20,4 +20,13 @@ public class LeaveAccrualLeaveTypeResultModel
 
     public int BalancesCreated { get; set; }
     public int BalancesUpdated { get; set; }
+
+    /// <summary>Catch-up accrual entries this call wrote for this leave type (B17).</summary>
+    public int CatchUpEntries { get; set; }
+
+    /// <summary>
+    /// Recorded periods skipped for catch-up because their policy rule no longer exists, e.g. "1–30 September 2026"
+    /// (empty when none).
+    /// </summary>
+    public string CatchUpSkippedPeriods { get; set; } = string.Empty;
 }

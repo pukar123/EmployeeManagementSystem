@@ -264,12 +264,13 @@ Acceptance:
 - Placeholders are left for screenshots for the CEO to add.
 
 ## B17 — Leave ledger foundation
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, migration
 Depends-on: B12
 Sources: Idea 8, C4, D1
 Goal: Record every change to a leave balance as a dated entry: opening balance, accrual for a period, leave taken on approval, refund on cancellation, carry-forward and reset. Each entry says what caused it and the rule and inputs used. For now the stored balance is kept and updated alongside the entries, and a check confirms both agree. Existing balances get a single "opening" entry so the history starts from today.
+Done-note: 2026-12-20 feature/b17-leave-ledger
 Acceptance:
 - (Reviewer 2026-11-29) Employees hired or reactivated after a period has been accrued get that period (prorated) on their own, instead of missing it because the run record is per leave type.
 - (Reviewer 2026-11-27) A year reset is recorded as a carry-forward entry (not an opening entry), leave above the cap or a deficit is recorded as a "forfeit" entry, and the backfill flags any balance that still looks doubled (see docs/leave-year-reset-correction.md).
@@ -589,6 +590,7 @@ Depends-on: B12
 Sources: Reviewer 2026-11-29 (B12 review)
 Goal: Yearly accrual rules are still prorated by the number of days in the month the run happens, and since B12 a yearly rule runs only once a year, so that result is permanent. Switching a rule's frequency can also skip a year. Make the amount added match the period: a full yearly amount once per leave year (prorated only for people who started or left part-way), monthly amounts per month, and handle frequency changes without skipping or doubling.
 Acceptance:
+- (Reviewer 2026-12-05, B17) Catch-up accrual: use the rate that applied to each missed period (not the rule's current rate); a run dated before the period ends must not give a later starter more leave than an earlier one; time spent archived is not caught up.
 - Worked examples for monthly and yearly rules, full-year and part-year employees, give the expected amounts.
 - Changing a rule from monthly to yearly (and back) mid-year neither skips nor doubles leave.
 - Unit tests cover each example; existing B12 run-record behaviour is unchanged.
@@ -638,6 +640,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-20, B17) Leave ledger tidy-ups: the backfill runs as one big transaction with an audit row per balance (batch it); entry dates come from two different clocks (use one); the migration's Down drops all ledger history (document or keep a copy); deleting an organisation gives a 500 (already the case before B17); accepting a flagged balance whose amount is already fully explained by entries writes no Opening entry, so the year reset keeps refusing — clear the flag in that case and add a test; add a test for the no-tracking ledger read.
 - (Reviewer 2026-12-04, B16) An admin action to sign everyone out (revoke all refresh tokens), because changing the signing key does not end existing sessions; document it in the README key-rotation steps.
 - (Reviewer 2026-12-04, B16) Small doc/code tidy-ups: local development has no email (say how to test invitations locally), US spellings lower down the README, and the unused Http* User Management adapters are removed or marked.
 - (Reviewer and Tester 2026-12-03, B15) Secret scan and pin follow-ups: the CI SQL Server digest is checked against compose; the pin guard finds files by pattern, not a fixed list; Dependabot groups action majors separately; the four old probe/* branches are scanned once (or deleted); the scan also reports low-entropy SQL_SA_PASSWORD values in env files and passwords in mongodb:// URIs; the .gitleaksignore comments are corrected (the old values still appear in the deny list, tests, smoke script and docs on purpose); the smoke test no longer prints the old default admin password; a real-browser upload and download is tried after the axios upgrade.

@@ -169,6 +169,7 @@ Run the preview again: every accrual row you recorded now shows `AlreadyRecorded
 
 ## Things to know
 
-- **Frequency switches.** "Already accrued" means an overlapping recorded period. After a Monthly to Yearly switch mid-year, the yearly period overlaps the recorded months, so that year's yearly accrual is skipped. After a Yearly to Monthly switch, the rest of the year is blocked, as intended. Avoid switching frequency mid-year until the leave ledger (B17) exists.
+- **Frequency switches.** "Already accrued" means an overlapping recorded period. After a Monthly to Yearly switch mid-year, the yearly period overlaps the recorded months, so that year's yearly accrual is skipped. After a Yearly to Monthly switch, the rest of the year is blocked, as intended. The leave ledger (B17) does not change this; avoid switching frequency mid-year until B42 handles it.
+- **Records inserted by this script are not ledger runs (B17).** The script's column list has no `RecordsLedgerEntries`, so the column default (0) applies. B17's per-employee catch-up only looks at runs with `RecordsLedgerEntries = 1` (runs made by B17 or later code), so it never treats a period recorded here as missed by everyone. See [leave ledger backfill](leave-ledger-backfill.md).
 - **Periods use the UTC date**, as the service does. Early on the 1st of a month in Australia it is still the previous month in UTC.
 - **The script has not been run by the automated tests.** CI checks the table, indexes and constraints it relies on, but not this SQL. Try it on a copy of the database first.

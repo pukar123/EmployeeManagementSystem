@@ -84,7 +84,9 @@ public class LeaveApprovalServiceTests
         _employees.Object,
         _access.Object,
         _managerTeamAccess.Object,
-        _notifications.Object);
+        _notifications.Object,
+        new FakeLeaveLedgerRepository(),
+        new Mock<EMS.Application.Services.Authorization.IIdentityContext>().Object);
 
     // ---------- Approve ----------
 

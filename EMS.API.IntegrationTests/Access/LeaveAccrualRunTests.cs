@@ -24,9 +24,31 @@ public sealed class LeaveAccrualRunTests : AccessTestFixture
     private static readonly DateTime Dec5 = Utc(2026, 12, 5);
     private static readonly DateTime ResetStart = Utc(2027, 7, 1);
 
+    private static readonly int[] Organizations =
+    [
+        LeaveAccrualRunSeed.AccrualOrganizationId,
+        LeaveAccrualRunSeed.ResetOrganizationId,
+    ];
+
     [OneTimeSetUp]
-    public Task AddAccrualRowsAsync()
-        => Factory.ChangeDatabaseAsync(LeaveAccrualRunSeed.AddRowsAsync);
+    public async Task AddAccrualRowsAsync()
+    {
+        await Factory.ChangeDatabaseAsync(LeaveAccrualRunSeed.AddRowsAsync);
+
+        // B17 (L-I7): give the seeded balances their opening entries, so every case can end with sum = stored.
+        foreach (var organizationId in Organizations)
+        {
+            await ExpectStatusAsync(TestUsers.Admin, HttpMethod.Post, "/api/LeaveLedger/backfill", HttpStatusCode.OK,
+                new LeaveLedgerBackfillRequestModel { OrganizationId = organizationId, DryRun = false });
+        }
+    }
+
+    [TearDown]
+    public async Task LedgerStillMatchesAsync()
+    {
+        // B17 (L-I7): after every case, each balance of both organisations equals the sum of its ledger entries.
+        await LedgerAssert.MatchesBalancesAsync(Factory, Organizations);
+    }
 
     [Test]
     [Order(1)]

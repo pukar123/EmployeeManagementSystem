@@ -37,6 +37,8 @@ public class LeaveAccrualServiceRunTests
     private Mock<IBaseRepository<Employee>> _employeeRepository = null!;
     private Mock<IBaseRepository<LeaveAccrualRun>> _runRepository = null!;
     private Mock<IIdentityContext> _identityContext = null!;
+    private FakeLeaveLedgerRepository _ledger = null!;
+    private Mock<IBaseRepository<EmployeeEmploymentStatusHistory>> _statusHistoryRepository = null!;
 
     [SetUp]
     public void SetUp()
@@ -82,6 +84,12 @@ public class LeaveAccrualServiceRunTests
 
         _identityContext = new Mock<IIdentityContext>();
         _identityContext.Setup(x => x.GetCurrent()).Returns(new UserIdentitySnapshot { UserId = CurrentUserId });
+
+        // B17: the ledger and the status history (no returns) the catch-up reads.
+        _ledger = new FakeLeaveLedgerRepository();
+        _statusHistoryRepository = new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>();
+        _statusHistoryRepository.Setup(x => x.GetQueryable())
+            .Returns(() => new List<EmployeeEmploymentStatusHistory>().BuildMock());
     }
 
     private LeaveAccrualService CreateSut() => new(
@@ -89,7 +97,10 @@ public class LeaveAccrualServiceRunTests
         _balanceRepository.Object,
         _employeeRepository.Object,
         _runRepository.Object,
-        _identityContext.Object);
+        _ledger,
+        _statusHistoryRepository.Object,
+        _identityContext.Object,
+        TimeProvider.System);
 
     // ---------- Accrual ----------
 

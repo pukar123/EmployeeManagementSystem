@@ -1,4 +1,5 @@
 using EMS.Application.DTOs.Leave;
+using EMS.Application.Services.Leave;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 
@@ -24,11 +25,7 @@ internal static class LeaveMapper
 
     public static LeaveBalanceResponseModel ToResponse(LeaveBalance entity)
     {
-        var availableAmount = entity.OpeningBalance
-            + entity.AccruedAmount
-            + entity.AdjustedAmount
-            + entity.CarryForwardAmount
-            - entity.UsedAmount;
+        var availableAmount = LeaveBalanceMath.Available(entity);
 
         return new LeaveBalanceResponseModel
         {
