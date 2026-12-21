@@ -33,6 +33,9 @@ internal static class LeaveMapper
             OrganizationId = entity.OrganizationId,
             EmployeeId = entity.EmployeeId,
             LeaveTypeId = entity.LeaveTypeId,
+            // B18: filled when the caller loaded the leave type (LeaveBalanceService does); empty otherwise.
+            LeaveTypeName = entity.LeaveType?.Name ?? string.Empty,
+            UnitLabel = entity.LeaveType is null ? string.Empty : LeaveAmountText.UnitWord(entity.LeaveType.Unit),
             OpeningBalance = entity.OpeningBalance,
             AccruedAmount = entity.AccruedAmount,
             UsedAmount = entity.UsedAmount,

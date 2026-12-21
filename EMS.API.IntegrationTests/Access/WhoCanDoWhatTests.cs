@@ -16,7 +16,20 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
     private static readonly string ManagerTeamInO1 = $"/api/Manager/team?organizationId={TestSeed.O1.Id}";
     private static readonly string LeaveLedgerConsistency = "/api/LeaveLedger/consistency";
 
+    private static readonly string MyExplanation = $"/api/LeaveBalances/me/type/{LeaveExplainerSeed.AnnualLeaveTypeId}/explanation";
+
     private static string EmployeeProfile(SeededEmployee employee) => $"/api/Employees/{employee.EmployeeId}/profile";
+
+    private static string Explanation(SeededEmployee employee)
+        => $"/api/LeaveBalances/employee/{employee.EmployeeId}/type/{LeaveExplainerSeed.AnnualLeaveTypeId}/explanation";
+
+    /// <summary>B18: the leave roles (<see cref="LeaveAccessSeed"/>) and the explanation rows (<see cref="LeaveExplainerSeed"/>).</summary>
+    [OneTimeSetUp]
+    public async Task AddLeaveRowsAsync()
+    {
+        await Factory.ChangeDatabaseAsync(db => LeaveAccessSeed.AddRowsAsync(db, Factory.PrivateRootPath));
+        await Factory.ChangeDatabaseAsync(LeaveExplainerSeed.AddRowsAsync);
+    }
 
     private static IEnumerable<TestCaseData> StatusCases()
     {
@@ -34,6 +47,21 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
         yield return Case("B17", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Forbidden);
         yield return Case("B17", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Forbidden);
         yield return Case("B17", TestUsers.Anonymous, HttpMethod.Get, LeaveLedgerConsistency, HttpStatusCode.Unauthorized);
+
+        // B18: "Why is my balance this number?" follows the B06 View rule (self, current direct manager, leave admin).
+        yield return Case("B18 I1", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, Explanation(TestSeed.E1), HttpStatusCode.OK);
+        yield return Case("B18 I2", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, Explanation(TestSeed.E2), HttpStatusCode.Forbidden);
+        yield return Case("B18 I3", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, Explanation(TestSeed.E1), HttpStatusCode.OK);
+        yield return Case("B18 I4", TestUsers.Manager(TestSeed.M1), HttpMethod.Get, Explanation(TestSeed.E2), HttpStatusCode.Forbidden);
+        yield return Case("B18 I5", TestUsers.Unlinked(LeaveAccessSeed.LeaveOfficerRole), HttpMethod.Get, Explanation(TestSeed.E2), HttpStatusCode.OK);
+        yield return Case("B18 I6", TestUsers.Admin, HttpMethod.Get, Explanation(TestSeed.E1), HttpStatusCode.OK);
+        yield return Case("B18 I7", TestUsers.LinkedTo(TestSeed.E1, LeaveAccessSeed.LeaveUserRole), HttpMethod.Get, Explanation(TestSeed.E2), HttpStatusCode.Forbidden);
+        yield return Case("B18 I8", TestUsers.LinkedTo(TestSeed.E1, LeaveAccessSeed.LeaveSettingsOnlyRole), HttpMethod.Get, Explanation(TestSeed.E2), HttpStatusCode.Forbidden);
+        yield return Case("B18 I9", TestUsers.NoRole, HttpMethod.Get, Explanation(TestSeed.E1), HttpStatusCode.Forbidden);
+        yield return Case("B18 I10", TestUsers.Anonymous, HttpMethod.Get, Explanation(TestSeed.E1), HttpStatusCode.Unauthorized);
+        yield return Case("B18 I11", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, MyExplanation, HttpStatusCode.OK);
+        yield return Case("B18 I12", TestUsers.NoRole, HttpMethod.Get, MyExplanation, HttpStatusCode.Forbidden);
+        yield return Case("B18 I13", TestUsers.Anonymous, HttpMethod.Get, MyExplanation, HttpStatusCode.Unauthorized);
     }
 
     [TestCaseSource(nameof(StatusCases))]

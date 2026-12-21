@@ -30,6 +30,10 @@ All leave endpoints below require authenticated access.
 
 - `GET /api/LeaveBalances/employee/{employeeId}`
 - `GET /api/LeaveBalances/employee/{employeeId}/type/{leaveTypeId}`
+- `GET /api/LeaveBalances/me/type/{leaveTypeId}/explanation?leaveYear=` (B18, the signed-in user's own balance; unlinked users get 403)
+- `GET /api/LeaveBalances/employee/{employeeId}/type/{leaveTypeId}/explanation?leaveYear=` (B18, same View rule as reading balances: self, current direct manager, leave admin)
+
+Balance items include `leaveTypeName` and `unitLabel` (`hours` or `days`) since B18. The explanation endpoints are read only: they list the leave ledger entries behind one balance, oldest first, each with a date, a plain-English description, the signed amount and a running total that ends at the balance. `leaveYear` is `current` (default), `all`, `before` (only offered when entries fall before the first recorded year reset) or a leave-year start date (`yyyy-MM-dd`) from the response's `leaveYears`; anything else is 400. The response never holds an id. `status` is `Ready`, `NoBalance`, `HistoryNotStarted` (the B17 backfill has not been run for the balance; one "not yet itemised" line keeps the total equal to the balance) or `DoesNotAddUp` (it has an opening entry but the entries still differ from the balance).
 
 ### Leave Policy Rules
 

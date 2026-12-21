@@ -12,10 +12,14 @@ namespace EMS.API.Controllers;
 public class LeaveBalancesController : ControllerBase
 {
     private readonly ILeaveBalanceService _leaveBalanceService;
+    private readonly ILeaveBalanceExplanationService _explanationService;
 
-    public LeaveBalancesController(ILeaveBalanceService leaveBalanceService)
+    public LeaveBalancesController(
+        ILeaveBalanceService leaveBalanceService,
+        ILeaveBalanceExplanationService explanationService)
     {
         _leaveBalanceService = leaveBalanceService;
+        _explanationService = explanationService;
     }
 
     [HttpGet("employee/{employeeId:int}")]
@@ -47,6 +51,41 @@ public class LeaveBalancesController : ControllerBase
                 leaveTypeId,
                 cancellationToken);
             return Ok(result);
+        }
+        catch (BusinessRuleException ex)
+        {
+            return HandleBusinessRule(ex);
+        }
+    }
+
+    /// <summary>B18: "Why is my balance this number?" for the signed-in user's own balance. Unlinked users get 403.</summary>
+    [HttpGet("me/type/{leaveTypeId:int}/explanation")]
+    public async Task<ActionResult<LeaveBalanceExplanationResponseModel>> GetMyExplanation(
+        int leaveTypeId,
+        [FromQuery] string? leaveYear,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _explanationService.GetMineAsync(leaveTypeId, leaveYear, cancellationToken));
+        }
+        catch (BusinessRuleException ex)
+        {
+            return HandleBusinessRule(ex);
+        }
+    }
+
+    /// <summary>B18: the same explanation for an employee the caller may view (self, direct manager, leave admin).</summary>
+    [HttpGet("employee/{employeeId:int}/type/{leaveTypeId:int}/explanation")]
+    public async Task<ActionResult<LeaveBalanceExplanationResponseModel>> GetExplanation(
+        int employeeId,
+        int leaveTypeId,
+        [FromQuery] string? leaveYear,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            return Ok(await _explanationService.GetForEmployeeAsync(employeeId, leaveTypeId, leaveYear, cancellationToken));
         }
         catch (BusinessRuleException ex)
         {
