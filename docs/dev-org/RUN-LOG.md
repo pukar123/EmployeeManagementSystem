@@ -272,3 +272,20 @@
   - After deploying, follow docs/leave-ledger-backfill.md once: preview the starting-records step, fix any balances it flags as doubled (or accept the ones that are genuinely right), then run it. The year-end reset won't run until this is done.
   - Choices made with the recommended defaults (tell me if you want them different): at year end a negative balance is written off back to zero, as before; cancelling last year's leave after the reset gives back only part of it (full fix in B34); people restored from archive get the leave they missed.
   - Still open: change the old passwords and keys from B14, turn on Dependabot alerts, add the README screenshots, consider moving B22 (Node) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-22 — B18 "Why is my balance this number?" view
+- Outcome: Done (2 build rounds)
+- What changed:
+  - Employees have a "Why this balance?" button for each leave type on their leave page. It lists every change behind the balance in plain English, oldest first, with dates, amounts and a running total that ends at the real balance, for example "+2.92 hours accrued for October at the monthly rate of 2.92 hours".
+  - Managers and leave admins can open the same view from a new Leave tab on the employee's profile and from the leave admin page; anyone else gets "access denied", without learning whether the person exists.
+  - Balance cards show the leave type's name instead of "Leave type #".
+  - Before the B17 starting-records step has been run, earlier history shows as one "not yet itemised" line so the total still adds up. If the records ever don't match the balance, the screen says so and shows both numbers.
+  - No database change.
+- Risk: Medium (auto)
+- Tests: all six GitHub checks green: 1239+ .NET tests including 13 new "who can see what" cases; 138 frontend tests. The website's shipped packages still have no known security problems (7 problems exist in test-only tools; added to B22).
+- Reviewer: strengths — the total is exact, the wording is plain English, and access is checked before anything is read. One problem introduced (the list could miss the carry-over after an early year-end reset) was fixed before merge. Remaining small items added to B33, B36 and B46.
+- PR: see the B18 pull request into development
+- Needs the CEO:
+  - Employees now see the name of the person who approved their leave. That's the default I chose; say if you'd rather hide it.
+  - Leave admins can see every organisation's staff until B33 is done.
+  - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.

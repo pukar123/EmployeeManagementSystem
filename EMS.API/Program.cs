@@ -210,6 +210,7 @@ try
     builder.Services.AddScoped<ILeaveAccrualService, LeaveAccrualService>();
     builder.Services.AddScoped<ILeaveImportService, LeaveImportService>();
     builder.Services.AddScoped<ILeaveLedgerService, LeaveLedgerService>();
+    builder.Services.AddScoped<ILeaveBalanceExplanationService, LeaveBalanceExplanationService>();
     // B17: accrual catch-up dates and ledger backfill dates read the clock through TimeProvider (also used by User
     // Management), so tests can fix "today".
     builder.Services.TryAddSingleton(TimeProvider.System);

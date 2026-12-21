@@ -41,8 +41,11 @@ import { EmployeeInvitationPanel } from "./EmployeeInvitationPanel";
 import { EmployeeDocumentsSection } from "@/features/documents/components/EmployeeDocumentsSection";
 import { useDocumentAccess } from "@/features/documents/hooks";
 import { EmployeeOnboardingProgress } from "./EmployeeOnboardingProgress";
+import { useEmployeePortalEligibility } from "@/features/employee-portal/hooks";
+import { EmployeeLeaveBalancesPanel } from "@/features/leave/components/EmployeeLeaveBalancesPanel";
+import { canSeeEmployeeLeaveTab } from "@/features/leave/utils/balanceDisplay";
 
-type ProfileTab = "overview" | "employment" | "history" | "access" | "documents";
+type ProfileTab = "overview" | "employment" | "history" | "access" | "documents" | "leave";
 
 type EmployeeProfilePageProps = {
   employeeId: number;
@@ -54,6 +57,7 @@ const tabs: { id: ProfileTab; label: string }[] = [
   { id: "history", label: "History" },
   { id: "access", label: "Access" },
   { id: "documents", label: "Documents" },
+  { id: "leave", label: "Leave" },
 ];
 
 /** Maps profile API shape to Employee for EmployeeForm edit mode. */
@@ -119,6 +123,15 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
   });
 
   const profile = profileQuery.data;
+  // B18: the Leave tab is for the employee, their current manager and leave admins (the server still decides).
+  const eligibilityQuery = useEmployeePortalEligibility();
+  const showLeaveTab = canSeeEmployeeLeaveTab({
+    viewerEmployeeId: eligibilityQuery.data?.linkedEmployeeId,
+    isLeaveAdmin: eligibilityQuery.data?.canManageOtherEmployeesLeave ?? false,
+    profileEmployeeId: employeeId,
+    profileManagerId: profile?.managerId,
+  });
+  const visibleTabs = tabs.filter((tab) => tab.id !== "leave" || showLeaveTab);
   const employeeForForm = profile ? profileToEmployee(profile) : null;
 
   const invalidateEmployee = () => {
@@ -298,7 +311,7 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
       </div>
 
       <div className="flex flex-wrap gap-2 border-b border-border pb-2">
-        {tabs.map((tab) => (
+        {visibleTabs.map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -533,6 +546,8 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
           enabled={activeTab === "documents" && !documentAccess.isLoading}
         />
       ) : null}
+
+      {activeTab === "leave" && showLeaveTab ? <EmployeeLeaveBalancesPanel employeeId={employeeId} /> : null}
 
       <Modal open={editOpen} title="Edit employee profile" onClose={() => setEditOpen(false)} className="max-w-3xl">
         {employeeForForm ? (

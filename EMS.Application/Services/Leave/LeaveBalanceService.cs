@@ -28,6 +28,7 @@ public sealed class LeaveBalanceService : ILeaveBalanceService
 
         var rows = await _leaveBalanceRepository.GetQueryable()
             .AsNoTracking()
+            .Include(x => x.LeaveType)
             .Where(x => x.EmployeeId == employeeId)
             .OrderBy(x => x.LeaveTypeId)
             .ToListAsync(cancellationToken);
@@ -42,11 +43,12 @@ public sealed class LeaveBalanceService : ILeaveBalanceService
     {
         await _leaveEmployeeAccess.EnsureCanViewEmployeeLeaveAsync(employeeId, cancellationToken);
 
-        var entity = await _leaveBalanceRepository.GetByEmployeeAndTypeAsync(
-                employeeId,
-                leaveTypeId,
-                cancellationToken)
-            ?? throw new BusinessRuleException("Leave balance was not found.");
+        // B18: the leave type is loaded with the balance so the response carries its name and unit.
+        var entity = await _leaveBalanceRepository.GetQueryable()
+                         .AsNoTracking()
+                         .Include(x => x.LeaveType)
+                         .FirstOrDefaultAsync(x => x.EmployeeId == employeeId && x.LeaveTypeId == leaveTypeId, cancellationToken)
+                     ?? throw new BusinessRuleException("Leave balance was not found.");
 
         return LeaveMapper.ToResponse(entity);
     }

@@ -281,12 +281,13 @@ Acceptance:
 - Unit tests cover each entry type.
 
 ## B18 — "Why is my balance this number?" view
-Status: Todo
+Status: Done
 Risk: Medium
 Areas: backend, frontend
 Depends-on: B17
 Sources: Idea 8
 Goal: Show employees, their managers and leave admins a plain-English list of the entries that make up a leave balance, for example "+2.92 hours accrued for 1–31 October at 38 hours a week". Employees see only their own; access follows the B06 rules.
+Done-note: 2026-12-22 feature/b18-balance-explainer
 Acceptance:
 - (Reviewer 2026-11-27) The portal balance card shows the leave type name, not "Leave type #id".
 - The employee portal leave page has a "Why this balance?" view per leave type.
@@ -345,6 +346,7 @@ Depends-on: B01
 Sources: Reviewer 2026-11-17 (B01 review)
 Goal: Node 20 reached end of life in April 2026. Move CI, the ems-web Dockerfile, the package.json engines field and CONTRIBUTING.md to Node 22 or 24 LTS, keeping lint, tests and build green.
 Acceptance:
+- (Tester 2026-12-22) The full npm audit shows 7 dev/test-only issues (2 critical: vitest, tinypool; 5 moderate: @vitest/mocker, css-what, css-select, svgo, semver); the production audit is still 0. Upgrading vitest to 5.x clears most of them.
 - (Reviewer 2026-12-03) Also move to vitest 5 (clears the dev-only tinypool critical left by B15), update the pinned node image digest and the Dependabot ignore on Node majors, and close the vitest 5 Dependabot PR this unblocks. Suggested next: the production web image still runs Node 20 (end of life).
 - CI runs the frontend on the new Node version and passes.
 - ems-web Dockerfile and `engines` match it.
@@ -481,6 +483,7 @@ Depends-on: B06
 Sources: Reviewer 2026-11-22 (B06 review)
 Goal: Since B06 a role given the `leave.admin` menu counts as a leave admin, but nothing limits that person to their own organisation: they can run accrual or year reset, edit leave types and see the summary and any employee's leave across organisations. Scope leave-admin actions to the caller's linked employee's organisation (full admins keep cross-organisation access).
 Acceptance:
+- (Reviewer 2026-12-22, B18) The balance explanation endpoint for another employee follows the same organisation scoping (leave admins see only their own organisation).
 - (Reviewer 2026-11-29) The accrual balance query also filters by organisation.
 - (Reviewer 2026-11-25) Document admins (roles given the `documents.admin` menu) are limited to their own organisation too.
 - (Reviewer 2026-11-23) The same organisation limit applies to attendance admins (roles given the `attendance.admin` menu): manual entries, acting for others, reports and exports stay within their own organisation.
@@ -518,6 +521,7 @@ Depends-on: B07
 Sources: Reviewer 2026-11-23 (B07 review)
 Goal: Attendance work dates and the 'late' rule use UTC, so a morning check-in in Sydney is recorded on the previous day and 'late after 09:15' is measured in UTC, so effectively nobody is ever late. Store an organisation time zone (default Australia/Sydney), compute work dates, lateness and daily/period summaries in that zone, and show local times in the app.
 Acceptance:
+- (Reviewer 2026-12-22, B18) The balance explanation's "today" and current leave year use the organisation's time zone, not UTC.
 - (Reviewer 2026-11-29) Accrual periods use the organisation's time zone, not the UTC date.
 - A 08:30 Sydney check-in is dated that Sydney day and is on time; 09:30 is late.
 - Summaries and exports group by local date.
@@ -640,6 +644,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-22, B18) Balance explanation tidy-ups: a SQL Server test that runs the database-side 500-line cap and brought-forward total; the "doesn't add up" wording for managers points to a check only admins can open; the leave year change shows a spinner flash; component tests for the dialog once a DOM test set-up exists.
 - (Reviewer and Tester 2026-12-20, B17) Leave ledger tidy-ups: the backfill runs as one big transaction with an audit row per balance (batch it); entry dates come from two different clocks (use one); the migration's Down drops all ledger history (document or keep a copy); deleting an organisation gives a 500 (already the case before B17); accepting a flagged balance whose amount is already fully explained by entries writes no Opening entry, so the year reset keeps refusing — clear the flag in that case and add a test; add a test for the no-tracking ledger read.
 - (Reviewer 2026-12-04, B16) An admin action to sign everyone out (revoke all refresh tokens), because changing the signing key does not end existing sessions; document it in the README key-rotation steps.
 - (Reviewer 2026-12-04, B16) Small doc/code tidy-ups: local development has no email (say how to test invitations locally), US spellings lower down the README, and the unused Http* User Management adapters are removed or marked.

@@ -11,14 +11,21 @@ import { getErrorMessage } from "@/shared/api/http-client";
 import { Button } from "@/shared/components/Button";
 import { Spinner } from "@/shared/components/Spinner";
 import { useLeaveBalances, useLeaveMutations, useLeaveRequests, useLeaveTypes } from "../hooks";
-import { LeaveRequestStatus, leaveRequestStatusLabel, toLeaveRequestStatusValue } from "../types/leave.types";
+import {
+  LeaveRequestStatus,
+  leaveRequestStatusLabel,
+  toLeaveRequestStatusValue,
+  type LeaveBalanceExplanationTarget,
+} from "../types/leave.types";
+import { balanceCardTitle, formatBalanceAmount } from "../utils/balanceDisplay";
+import { BalanceExplanationDialog } from "./BalanceExplanationDialog";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-function leaveUnitLabel(unit: 1 | 2): string {
-  return unit === 2 ? "Hours" : "Days";
+function leaveUnitWord(unit: 1 | 2): string {
+  return unit === 2 ? "hours" : "days";
 }
 
 export type LeaveSectionProps = {
@@ -59,6 +66,7 @@ export function LeaveSection({
   const [endDate, setEndDate] = useState(todayIso());
   const [requestedAmount, setRequestedAmount] = useState("1");
   const [reason, setReason] = useState("");
+  const [explainTarget, setExplainTarget] = useState<LeaveBalanceExplanationTarget | null>(null);
 
   const effectiveOrgId = isPortalSelf
     ? selfServiceOrganizationId!
@@ -84,6 +92,15 @@ export function LeaveSection({
     if (selectedLeaveTypeId == null) return null;
     return balancesQuery.data?.find((x) => x.leaveTypeId === selectedLeaveTypeId) ?? null;
   }, [balancesQuery.data, selectedLeaveTypeId]);
+
+  // B18: the portal uses the signed-in user's own endpoint; the leave page uses the picked employee's.
+  const explain = (forLeaveTypeId: number) => {
+    if (isPortalSelf) {
+      setExplainTarget({ employeeId: null, leaveTypeId: forLeaveTypeId });
+    } else if (employeeId != null) {
+      setExplainTarget({ employeeId, leaveTypeId: forLeaveTypeId });
+    }
+  };
 
   const submit = async () => {
     if (!employeeId || !selectedLeaveTypeId || !selectedLeaveType) return;
@@ -168,10 +185,54 @@ export function LeaveSection({
         </label>
         <div className="rounded-xl border border-border bg-card px-4 py-3 dark:bg-card">
           <p className="text-xs text-muted-foreground">Available balance</p>
-          <p className="text-xl font-semibold">{selectedBalance?.availableAmount ?? 0}</p>
-          <p className="mt-1 text-xs text-muted-foreground">{leaveUnitLabel(selectedLeaveType?.unit ?? 1)}</p>
+          <p className="text-xl font-semibold tabular-nums">
+            {formatBalanceAmount(
+              selectedBalance?.availableAmount ?? 0,
+              selectedBalance?.unitLabel || leaveUnitWord(selectedLeaveType?.unit ?? 1),
+            )}
+          </p>
+          {selectedLeaveTypeId != null && (isPortalSelf || employeeId != null) ? (
+            <button
+              type="button"
+              className="mt-1 text-xs font-medium text-primary hover:underline"
+              onClick={() => explain(selectedLeaveTypeId)}
+            >
+              Why this balance?
+            </button>
+          ) : null}
         </div>
       </div>
+
+      {isPortalSelf ? (
+        <section className="rounded-xl border border-border bg-card p-4 dark:bg-card" aria-labelledby="leave-balances-heading">
+          <h2 id="leave-balances-heading" className="text-sm font-semibold text-foreground">
+            Balances
+          </h2>
+          {balancesQuery.data && balancesQuery.data.length > 0 ? (
+            <ul className="mt-2 divide-y divide-border">
+              {balancesQuery.data.map((b) => (
+                <li key={b.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
+                  <span className="font-medium text-foreground">{balanceCardTitle(b)}</span>
+                  <span className="flex items-center gap-4">
+                    <span className="tabular-nums">{formatBalanceAmount(b.availableAmount, b.unitLabel)}</span>
+                    <button
+                      type="button"
+                      className="text-xs font-medium text-primary hover:underline"
+                      onClick={() => explain(b.leaveTypeId)}
+                    >
+                      Why this balance?
+                    </button>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="mt-2 text-sm text-muted-foreground">No leave balances on file.</p>
+          )}
+        </section>
+      ) : null}
+
+      <BalanceExplanationDialog target={explainTarget} onClose={() => setExplainTarget(null)} />
 
       <div className="grid gap-4 rounded-xl border border-border bg-card p-4 dark:bg-card md:grid-cols-4">
         <label className="block">

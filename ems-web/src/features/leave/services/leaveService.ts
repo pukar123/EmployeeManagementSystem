@@ -14,6 +14,8 @@ import type {
   CreateLeaveTypePayload,
   UpdateLeaveTypePayload,
   LeaveAttachment,
+  LeaveBalanceExplanation,
+  LeaveBalanceExplanationTarget,
 } from "../types/leave.types";
 
 export const leaveService = {
@@ -39,6 +41,24 @@ export const leaveService = {
 
   getLeaveBalances: async (employeeId: number): Promise<LeaveBalance[]> => {
     const { data } = await emsHttpClient.get<LeaveBalance[]>(`/api/LeaveBalances/employee/${employeeId}`);
+    return data;
+  },
+
+  /**
+   * B18: "Why is my balance this number?". With no employee it uses the signed-in user's own endpoint (portal);
+   * otherwise the employee endpoint (the server checks self, direct manager or leave admin).
+   */
+  getBalanceExplanation: async (
+    target: LeaveBalanceExplanationTarget,
+    leaveYear?: string | null,
+  ): Promise<LeaveBalanceExplanation> => {
+    const url =
+      target.employeeId == null
+        ? `/api/LeaveBalances/me/type/${target.leaveTypeId}/explanation`
+        : `/api/LeaveBalances/employee/${target.employeeId}/type/${target.leaveTypeId}/explanation`;
+    const { data } = await emsHttpClient.get<LeaveBalanceExplanation>(url, {
+      params: leaveYear ? { leaveYear } : undefined,
+    });
     return data;
   },
 
