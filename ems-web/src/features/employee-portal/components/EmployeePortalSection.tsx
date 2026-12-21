@@ -10,6 +10,7 @@ import { EmployeeDocumentsSection } from "@/features/documents/components/Employ
 import { useEmployeePortal, useStartShift, useStartTask } from "../hooks";
 import { shiftStatusLabel } from "../utils/shiftDisplay";
 import { taskPriorityLabels, taskStatusLabels } from "@/features/tasks/utils/taskDisplay";
+import { balanceCardTitle, formatBalanceAmount } from "@/features/leave/utils/balanceDisplay";
 import type { PortalScheduleEntry, PortalShift, PortalTask } from "../types/employee-portal.types";
 
 function formatUtc(iso: string): string {
@@ -245,9 +246,11 @@ export function EmployeePortalSection() {
             {data.leaveBalances.map((b) => (
               <div key={b.id} className="rounded-xl border border-border bg-card p-4 shadow-sm">
                 <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-                  Leave type #{b.leaveTypeId}
+                  {balanceCardTitle(b)}
                 </p>
-                <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">{b.availableAmount}</p>
+                <p className="mt-2 text-2xl font-semibold tabular-nums text-foreground">
+                  {formatBalanceAmount(b.availableAmount, b.unitLabel)}
+                </p>
                 <p className="text-xs text-muted-foreground">Available (as of balance)</p>
               </div>
             ))}

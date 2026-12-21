@@ -56,6 +56,10 @@ export type LeaveBalance = {
   organizationId: number;
   employeeId: number;
   leaveTypeId: number;
+  /** The leave type's name (B18). Show this, never the id. */
+  leaveTypeName: string;
+  /** "hours" or "days" (B18). */
+  unitLabel: string;
   openingBalance: number;
   accruedAmount: number;
   usedAmount: number;
@@ -191,4 +195,54 @@ export type LeaveAttachment = {
   downloadUrl: string;
   createdAtUtc: string;
   updatedAtUtc: string;
+};
+
+/** B18: the status of a balance explanation (see the API's LeaveBalanceExplanationStatus). */
+export type LeaveBalanceExplanationStatus = "Ready" | "NoBalance" | "HistoryNotStarted" | "DoesNotAddUp";
+
+/** B18: a leave year the explanation can show. `value` goes back to the API as `leaveYear`. */
+export type LeaveBalanceExplanationYear = {
+  value: string;
+  label: string;
+  isCurrent: boolean;
+};
+
+/** B18: one line of a balance explanation. Every amount also comes as ready-made text; the UI does no rounding. */
+export type LeaveBalanceExplanationLine = {
+  date: string;
+  dateText: string;
+  entryType: string;
+  entryLabel: string;
+  description: string;
+  amount: number;
+  amountText: string;
+  runningTotal: number;
+  runningTotalText: string;
+  note?: string | null;
+};
+
+/** B18: "Why is my balance this number?". Holds no ids. */
+export type LeaveBalanceExplanation = {
+  employeeName: string;
+  leaveTypeName: string;
+  unitLabel: string;
+  status: LeaveBalanceExplanationStatus;
+  message?: string | null;
+  currentBalance: number;
+  currentBalanceText: string;
+  leaveYear: LeaveBalanceExplanationYear;
+  leaveYears: LeaveBalanceExplanationYear[];
+  broughtForward: number;
+  broughtForwardText?: string | null;
+  broughtForwardAmountText?: string | null;
+  lines: LeaveBalanceExplanationLine[];
+  closingTotal: number;
+  closingTotalText: string;
+  linesTruncated: boolean;
+};
+
+/** B18: whose explanation to load. `employeeId` null means the signed-in user's own (the "me" endpoint). */
+export type LeaveBalanceExplanationTarget = {
+  employeeId: number | null;
+  leaveTypeId: number;
 };
