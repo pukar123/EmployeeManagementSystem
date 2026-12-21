@@ -107,78 +107,123 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
         var calendar = new LeaveYearCalendar(resetStarts);
         var today = _timeProvider.GetUtcNow().UtcDateTime.Date;
 
-        var items = new List<Item>();
         var available = 0m;
         var status = LeaveBalanceExplanationStatus.NoBalance;
         string? message = LeaveBalanceExplanationMessages.NoBalance(leaveType.Name);
+        var lineDates = new List<DateTime>();
+        Item? notYetItemised = null;
 
         if (balance is not null)
         {
             available = decimal.Round(LeaveBalanceMath.Available(balance), 2);
-            var entries = await _ledgerRepository.GetQueryable()
-                .Where(x => x.LeaveBalanceId == balance.Id)
-                .ToListAsync(cancellationToken);
-            entries = entries
-                .OrderBy(x => x.EffectiveDate.Date)
-                .ThenBy(x => x.EntryType == LeaveLedgerEntryType.Opening ? 0 : 1)
-                .ThenBy(x => x.Id)
-                .ToList();
+            var entries = EntriesOf(balance.Id);
+            var ledgerTotal = await entries.SumAsync(x => x.Amount, cancellationToken);
+            var entryDates = await entries.Select(x => x.EffectiveDate).Distinct().ToListAsync(cancellationToken);
+            lineDates.AddRange(entryDates.Select(x => x.Date));
 
-            var reviewerNames = await ReviewerNamesAsync(entries, cancellationToken);
-            foreach (var entry in entries)
-            {
-                var text = LeaveLedgerDescriber.Describe(
-                    entry,
-                    unit,
-                    id => reviewerNames.GetValueOrDefault(id),
-                    viewerIsEmployee);
-                items.Add(new Item(entry.EffectiveDate.Date, entry.Amount, text));
-            }
-
-            var ledgerTotal = entries.Sum(x => x.Amount);
             if (ledgerTotal == available)
             {
                 status = LeaveBalanceExplanationStatus.Ready;
                 message = null;
             }
-            else if (entries.Any(x => x.EntryType == LeaveLedgerEntryType.Opening))
+            else if (await entries.AnyAsync(x => x.EntryType == LeaveLedgerEntryType.Opening, cancellationToken))
             {
                 status = LeaveBalanceExplanationStatus.DoesNotAddUp;
-                message = LeaveBalanceExplanationMessages.DoesNotAddUp(ledgerTotal, available, unit);
+                message = LeaveBalanceExplanationMessages.DoesNotAddUp(ledgerTotal, available, unit, viewerIsEmployee);
             }
             else
             {
                 // The backfill has not been run: one synthetic line makes the running total still end at the balance.
                 status = LeaveBalanceExplanationStatus.HistoryNotStarted;
                 message = LeaveBalanceExplanationMessages.HistoryNotStarted(available, unit, viewerIsEmployee);
-                var date = entries.Count > 0 ? entries[0].EffectiveDate.Date : balance.BalanceAsOfUtc.Date;
-                items.Insert(0, new Item(
+                var date = entryDates.Count > 0 ? entryDates.Min().Date : balance.BalanceAsOfUtc.Date;
+                notYetItemised = new Item(
                     date,
                     available - ledgerTotal,
                     new LeaveLedgerLineText(
                         LeaveLedgerDescriber.NotYetItemisedType,
                         LeaveLedgerDescriber.NotYetItemisedLabel,
                         LeaveLedgerDescriber.NotYetItemisedDescription,
-                        null)));
+                        null));
+                lineDates.Add(date);
             }
         }
 
-        var years = YearOptions(calendar, today, items);
+        var years = YearOptions(calendar, today, lineDates);
         var selected = Resolve(selection, calendar, years);
 
-        // Lines in the selected year; everything before it is brought forward, everything after it is left out.
-        var shown = items.Where(x => selected.Contains(x.Date)).ToList();
-        var earlier = items.Where(x => selected.From.HasValue && x.Date < selected.From.Value).ToList();
-        var broughtForward = earlier.Sum(x => x.Amount);
-        var foldedCount = earlier.Count;
+        // Lines in the selected year; everything before it is brought forward. The current year is open-ended, so it
+        // also lists entries dated after its end (for example a reset run early) and always ends at the balance.
+        var shown = new List<Item>();
+        var broughtForward = 0m;
+        var foldedCount = 0;
         var truncated = false;
-        if (shown.Count > MaxLines)
+        if (balance is not null)
         {
-            var fold = shown.Count - MaxLines;
-            broughtForward += shown.Take(fold).Sum(x => x.Amount);
-            foldedCount += fold;
-            shown = shown.Skip(fold).ToList();
-            truncated = true;
+            var entries = EntriesOf(balance.Id);
+            var inYear = entries;
+            if (selected.From is { } from)
+            {
+                var earlier = entries.Where(x => x.EffectiveDate < from);
+                broughtForward = await earlier.SumAsync(x => x.Amount, cancellationToken);
+                foldedCount = await earlier.CountAsync(cancellationToken);
+                inYear = inYear.Where(x => x.EffectiveDate >= from);
+            }
+
+            if (selected.To is { } to)
+                inYear = inYear.Where(x => x.EffectiveDate <= to);
+
+            // At most MaxLines of the newest entries are read; the older ones are folded in by one SUM and one COUNT.
+            var newest = await inYear
+                .OrderByDescending(x => x.EffectiveDate)
+                .ThenByDescending(x => x.EntryType == LeaveLedgerEntryType.Opening ? 0 : 1)
+                .ThenByDescending(x => x.Id)
+                .Take(MaxLines)
+                .ToListAsync(cancellationToken);
+            newest.Reverse();
+
+            var inYearCount = await inYear.CountAsync(cancellationToken);
+            if (inYearCount > newest.Count)
+            {
+                var inYearTotal = await inYear.SumAsync(x => x.Amount, cancellationToken);
+                broughtForward += inYearTotal - newest.Sum(x => x.Amount);
+                foldedCount += inYearCount - newest.Count;
+                truncated = true;
+            }
+
+            var reviewerNames = await ReviewerNamesAsync(newest, cancellationToken);
+            foreach (var entry in newest)
+            {
+                var text = LeaveLedgerDescriber.Describe(
+                    entry,
+                    unit,
+                    id => reviewerNames.GetValueOrDefault(id),
+                    viewerIsEmployee);
+                shown.Add(new Item(entry.EffectiveDate.Date, entry.Amount, text));
+            }
+
+            // The synthetic line is the oldest line of all: before the year, first in it, or folded when the year is full.
+            if (notYetItemised is not null)
+            {
+                if (selected.From.HasValue && notYetItemised.Date < selected.From.Value)
+                {
+                    broughtForward += notYetItemised.Amount;
+                    foldedCount++;
+                }
+                else if (selected.Contains(notYetItemised.Date))
+                {
+                    if (shown.Count >= MaxLines)
+                    {
+                        broughtForward += notYetItemised.Amount;
+                        foldedCount++;
+                        truncated = true;
+                    }
+                    else
+                    {
+                        shown.Insert(0, notYetItemised);
+                    }
+                }
+            }
         }
 
         var lines = new List<LeaveBalanceExplanationLineResponseModel>(shown.Count);
@@ -240,6 +285,10 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
         };
     }
 
+    /// <summary>The balance's ledger entries, read only.</summary>
+    private IQueryable<LeaveLedgerEntry> EntriesOf(int balanceId)
+        => _ledgerRepository.GetQueryable().AsNoTracking().Where(x => x.LeaveBalanceId == balanceId);
+
     /// <summary>Reviewer names for the Taken entries, by employee id (names only ever reach the response).</summary>
     private async Task<Dictionary<int, string>> ReviewerNamesAsync(
         IReadOnlyList<LeaveLedgerEntry> entries,
@@ -267,13 +316,13 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
     /// The leave years to offer, newest first: the current year, every other year with at least one line, the
     /// "Before …" option when lines fall before the first recorded reset, and "All entries" (requirements §6.2).
     /// </summary>
-    private static List<YearOption> YearOptions(LeaveYearCalendar calendar, DateTime today, IReadOnlyList<Item> items)
+    private static List<YearOption> YearOptions(LeaveYearCalendar calendar, DateTime today, IReadOnlyList<DateTime> lineDates)
     {
         var current = YearOptionFor(calendar, today, LeaveBalanceExplanationMessages.CurrentValue, isCurrent: true);
         var options = new List<YearOption> { current };
 
-        var otherStarts = items
-            .Select(x => calendar.YearContaining(x.Date))
+        var otherStarts = lineDates
+            .Select(x => calendar.YearContaining(x))
             .Where(x => x.HasValue && x.Value.Start != current.From)
             .Select(x => x!.Value)
             .Distinct()
@@ -283,7 +332,7 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
 
         if (current.From.HasValue
             && calendar.FirstResetStart is { } firstReset
-            && items.Any(x => x.Date < firstReset))
+            && lineDates.Any(x => x < firstReset))
         {
             options.Add(BeforeOption(firstReset, isCurrent: false));
         }
@@ -295,12 +344,14 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
 
     private static YearOption YearOptionFor(LeaveYearCalendar calendar, DateTime date, string value, bool isCurrent)
     {
+        // The current year has no end: entries dated after it (for example a year reset run a few days early) are still
+        // listed, so the current view always ends at the stored balance (review C1).
         var year = calendar.YearContaining(date);
         if (year is { } span)
-            return new YearOption(value, YearLabel(span), span.Start, span.End, isCurrent);
+            return new YearOption(value, YearLabel(span), span.Start, null, isCurrent);
 
         // Only when the date is before the first recorded reset (for example a reset recorded ahead of time).
-        return BeforeOption(calendar.FirstResetStart!.Value, isCurrent) with { Value = value };
+        return BeforeOption(calendar.FirstResetStart!.Value, isCurrent) with { Value = value, To = null };
     }
 
     private static YearOption BeforeOption(DateTime firstResetStart, bool isCurrent)
@@ -321,11 +372,11 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
             case SelectionKind.All:
                 return options[^1];
             case SelectionKind.Before:
-                if (calendar.FirstResetStart is not { } firstReset)
-                    throw new BusinessRuleException(LeaveBalanceExplanationMessages.LeaveYearNotRecognised);
-                return current.Value == LeaveBalanceExplanationMessages.CurrentValue && current.From is null
-                    ? current
-                    : BeforeOption(firstReset, isCurrent: false);
+                // Accepted only when it is offered (entries fall before the first recorded reset), or is this year.
+                if (current.From is null && calendar.FirstResetStart.HasValue)
+                    return current;
+                return options.FirstOrDefault(x => x.Value == LeaveBalanceExplanationMessages.BeforeValue)
+                       ?? throw new BusinessRuleException(LeaveBalanceExplanationMessages.LeaveYearNotRecognised);
             default:
                 var start = selection.Start!.Value;
                 if (calendar.YearContaining(start) is not { } year || year.Start != start)

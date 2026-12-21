@@ -1,4 +1,4 @@
-import type { LeaveBalance, LeaveBalanceExplanationLine } from "../types/leave.types";
+import type { LeaveBalance, LeaveBalanceExplanation, LeaveBalanceExplanationLine } from "../types/leave.types";
 
 /** B18: the "Why this balance?" dialog shows this many of the newest lines until "Show all" is pressed. */
 export const EXPLANATION_VISIBLE_LINES = 50;
@@ -68,4 +68,21 @@ export function visibleLines(
 ): LeaveBalanceExplanationLine[] {
   if (showAll || lines.length <= EXPLANATION_VISIBLE_LINES) return lines;
   return lines.slice(lines.length - EXPLANATION_VISIBLE_LINES);
+}
+
+/**
+ * The labels for the two figures in the dialog: the stored balance (top) and the last running total (footer). They
+ * are the same number unless the entries do not add up, so in that state each gets its own label.
+ */
+export function explanationTotalLabels(
+  data: Pick<LeaveBalanceExplanation, "status" | "leaveYear">,
+): { balanceLabel: string; closingLabel: string } {
+  if (data.status === "DoesNotAddUp") {
+    return { balanceLabel: "Stored balance", closingLabel: "Total of the listed entries" };
+  }
+  const endsToday = data.leaveYear.isCurrent || data.leaveYear.value === "all";
+  return {
+    balanceLabel: "Current balance",
+    closingLabel: endsToday ? "Current balance" : "Balance at the end of this leave year",
+  };
 }

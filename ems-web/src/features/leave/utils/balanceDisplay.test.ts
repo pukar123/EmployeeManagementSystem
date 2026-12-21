@@ -7,6 +7,7 @@ import {
   EXPLANATION_FORBIDDEN_MESSAGE,
   balanceCardTitle,
   canSeeEmployeeLeaveTab,
+  explanationTotalLabels,
   explanationErrorMessage,
   formatBalanceAmount,
   visibleLines,
@@ -133,5 +134,30 @@ describe("source check (B18 F7)", () => {
       expect(source).not.toMatch(/(?<!key=)(?<!\$)\{\s*[a-zA-Z.?]*(leaveTypeId|employeeId|\.id)\s*\}/);
       expect(source).not.toMatch(/#\{/);
     }
+  });
+});
+
+describe("explanationTotalLabels (B18 round 2, Tester minor)", () => {
+  const year = (value: string, isCurrent: boolean) => ({ value, label: value, isCurrent });
+
+  it("labels the stored balance and the entries' total separately when they do not add up", () => {
+    expect(explanationTotalLabels({ status: "DoesNotAddUp", leaveYear: year("current", true) })).toEqual({
+      balanceLabel: "Stored balance",
+      closingLabel: "Total of the listed entries",
+    });
+  });
+
+  it("uses Current balance for the current year and all entries", () => {
+    expect(explanationTotalLabels({ status: "Ready", leaveYear: year("current", true) }).closingLabel).toBe("Current balance");
+    expect(explanationTotalLabels({ status: "HistoryNotStarted", leaveYear: year("all", false) }).closingLabel).toBe(
+      "Current balance",
+    );
+  });
+
+  it("uses the end of the leave year for an earlier year", () => {
+    expect(explanationTotalLabels({ status: "Ready", leaveYear: year("2025-01-01", false) })).toEqual({
+      balanceLabel: "Current balance",
+      closingLabel: "Balance at the end of this leave year",
+    });
   });
 });

@@ -6,7 +6,12 @@ import { Modal } from "@/shared/components/Modal";
 import { Spinner } from "@/shared/components/Spinner";
 import { useLeaveBalanceExplanation } from "../hooks/useLeaveBalanceExplanation";
 import type { LeaveBalanceExplanation, LeaveBalanceExplanationTarget } from "../types/leave.types";
-import { EXPLANATION_VISIBLE_LINES, explanationErrorMessage, visibleLines } from "../utils/balanceDisplay";
+import {
+  EXPLANATION_VISIBLE_LINES,
+  explanationErrorMessage,
+  explanationTotalLabels,
+  visibleLines,
+} from "../utils/balanceDisplay";
 
 export type BalanceExplanationDialogProps = {
   /** Whose balance to explain; null keeps the dialog closed. `employeeId` null uses the signed-in user's own endpoint. */
@@ -79,14 +84,14 @@ function ExplanationBody({
 }) {
   const lines = visibleLines(data.lines, showAll);
   const hiddenCount = data.lines.length - lines.length;
-  const endsToday = data.leaveYear.isCurrent || data.leaveYear.value === "all";
+  const { balanceLabel, closingLabel } = explanationTotalLabels(data);
   const showBroughtForward = !!data.broughtForwardText && hiddenCount === 0;
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <p className="text-xs text-muted-foreground">Current balance</p>
+          <p className="text-xs text-muted-foreground">{balanceLabel}</p>
           <p className="text-2xl font-semibold tabular-nums text-foreground">{data.currentBalanceText}</p>
         </div>
         <label className="block min-w-[16rem]">
@@ -119,6 +124,7 @@ function ExplanationBody({
       ) : (
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="w-full min-w-[560px] text-left text-sm">
+            <caption className="sr-only">Changes to this balance, oldest first, with the running balance</caption>
             <thead className="border-b border-border bg-muted/50">
               <tr>
                 <th className="px-3 py-2 font-medium">Date</th>
@@ -130,9 +136,13 @@ function ExplanationBody({
             <tbody>
               {showBroughtForward ? (
                 <tr className="border-b border-border/60 bg-muted/20">
-                  <td className="px-3 py-2 text-muted-foreground" />
+                  <td className="px-3 py-2 text-muted-foreground">
+                    <span className="sr-only">Earlier</span>
+                  </td>
                   <td className="px-3 py-2 text-muted-foreground">{data.broughtForwardText}</td>
-                  <td className="px-3 py-2" />
+                  <td className="px-3 py-2">
+                    <span className="sr-only">No change</span>
+                  </td>
                   <td className="px-3 py-2 text-right tabular-nums">{data.broughtForwardAmountText}</td>
                 </tr>
               ) : null}
@@ -168,7 +178,7 @@ function ExplanationBody({
 
       <div className="flex items-center justify-between border-t border-border pt-3 text-sm">
         <span className="font-medium text-foreground">
-          {endsToday ? "Current balance" : "Balance at the end of this leave year"}
+          {closingLabel}
         </span>
         <span className="font-semibold tabular-nums text-foreground">{data.closingTotalText}</span>
       </div>

@@ -47,7 +47,7 @@ public static class LeaveLedgerDescriber
                 LeaveLedgerEntryType.Taken => new(
                     nameof(LeaveLedgerEntryType.Taken), "Taken", Taken(inputs, reviewerName), null),
                 LeaveLedgerEntryType.Refund => new(
-                    nameof(LeaveLedgerEntryType.Refund), "Given back", Refund(inputs), string.IsNullOrWhiteSpace(entry.Note) ? null : entry.Note),
+                    nameof(LeaveLedgerEntryType.Refund), "Given back", Refund(inputs), RefundNote(entry, inputs, unit)),
                 LeaveLedgerEntryType.YearEndClose => new(
                     nameof(LeaveLedgerEntryType.YearEndClose), "Year closed", YearEndClose(entry, inputs, unit), null),
                 LeaveLedgerEntryType.CarryForward => new(
@@ -141,6 +141,23 @@ public static class LeaveLedgerDescriber
             return "Given back: approved leave was cancelled.";
 
         return $"Given back: approved leave {dates} was cancelled.";
+    }
+
+    /// <summary>
+    /// The partial-refund note in plain words with the unit, for example "Only 8.00 of 16.00 hours could be given back,
+    /// because less leave was still recorded as used (for example after a year reset).". Only a partial refund has a
+    /// note (B17); when the inputs cannot be read the stored note is shown as it is.
+    /// </summary>
+    private static string? RefundNote(LeaveLedgerEntry entry, JsonDocument? inputs, LeaveUnit unit)
+    {
+        if (string.IsNullOrWhiteSpace(entry.Note))
+            return null;
+
+        if (inputs is null || !TryDecimal(inputs.RootElement, "requestedAmount", out var requested))
+            return entry.Note;
+
+        var restored = LeaveAmountText.Round(entry.Amount).ToString("0.00", CultureInfo.InvariantCulture);
+        return $"Only {restored} of {LeaveAmountText.Size(requested, unit)} could be given back, because less leave was still recorded as used (for example after a year reset).";
     }
 
     private static string YearEndClose(LeaveLedgerEntry entry, JsonDocument? inputs, LeaveUnit unit)

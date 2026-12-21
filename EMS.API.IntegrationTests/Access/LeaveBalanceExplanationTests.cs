@@ -44,7 +44,7 @@ public sealed class LeaveBalanceExplanationTests : AccessTestFixture
             Assert.That(lines.Select(x => x.GetProperty("entryType").GetString()), Is.EqualTo(new[] { "Opening", "Accrual", "Taken", "Refund" }), body);
             Assert.That(lines.Select(x => x.GetProperty("runningTotal").GetDecimal()), Is.EqualTo(new[] { 40m, 42.92m, 26.92m, 34.92m }), body);
             Assert.That(lines[2].GetProperty("description").GetString(), Does.EndWith(", approved by Mia Manager."), body);
-            Assert.That(lines[3].GetProperty("note").GetString(), Does.StartWith("Only 8.00 of 16.00"), body);
+            Assert.That(lines[3].GetProperty("note").GetString(), Does.StartWith("Only 8.00 of 16.00 hours could be given back"), body);
             Assert.That(lines[0].GetProperty("date").GetString(), Is.EqualTo(LeaveExplainerSeed.YearStart.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)), body);
             Assert.That(json.GetProperty("closingTotal").GetDecimal(), Is.EqualTo(LeaveExplainerSeed.E1AnnualBalance));
             Assert.That(json.GetProperty("currentBalance").GetDecimal(), Is.EqualTo(LeaveExplainerSeed.E1AnnualBalance));
@@ -85,7 +85,7 @@ public sealed class LeaveBalanceExplanationTests : AccessTestFixture
             Assert.That(json.GetProperty("status").GetString(), Is.EqualTo("DoesNotAddUp"), body);
             Assert.That(
                 json.GetProperty("message").GetString(),
-                Is.EqualTo("These entries add up to 5.00 days, but the balance is 7.00 days. Please ask your leave administrator to check it."));
+                Is.EqualTo("These entries add up to 5.00 days, but the balance is 7.00 days. The leave ledger consistency check lists this balance so it can be reviewed."));
             Assert.That(json.GetProperty("closingTotal").GetDecimal(), Is.EqualTo(5m));
         });
     }

@@ -386,6 +386,113 @@ public class LeaveBalanceExplanationServiceTests
         });
     }
 
+    [Test]
+    public async Task U26_DoesNotAddUp_ForAManagerOrAdmin_DoesNotSayAskYourLeaveAdministrator()
+    {
+        _linked.Setup(x => x.TryGetLinkedEmployeeAsync(It.IsAny<CancellationToken>())).ReturnsAsync((Employee?)null);
+        AddBalance(opening: 7m, accrued: 0m, used: 0m);
+        AddEntry(LeaveLedgerEntryType.Opening, 5m, Utc(2026, 2, 1));
+
+        var result = await CreateSut().GetForEmployeeAsync(E1, AnnualLeave, null);
+
+        Assert.That(
+            result.Message,
+            Is.EqualTo("These entries add up to 5.00 hours, but the balance is 7.00 hours. The leave ledger consistency check lists this balance so it can be reviewed."));
+    }
+
+    [Test]
+    public async Task U26_HistoryNotStarted_YearFull_FoldsTheNotYetItemisedLine()
+    {
+        AddBalance(opening: 10m, accrued: 500m, used: 0m, leaveTypeId: PersonalLeave);
+        for (var i = 0; i < 500; i++)
+            AddEntry(LeaveLedgerEntryType.Accrual, 1m, Utc(2026, 1, 1).AddDays(i % 300));
+
+        var result = await CreateSut().GetMineAsync(PersonalLeave, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(LeaveBalanceExplanationStatus.HistoryNotStarted));
+            Assert.That(result.Lines, Has.Count.EqualTo(500));
+            Assert.That(result.Lines.Any(x => x.EntryType == "NotYetItemised"), Is.False);
+            Assert.That(result.LinesTruncated, Is.True);
+            Assert.That(result.BroughtForward, Is.EqualTo(10m));
+            Assert.That(result.BroughtForwardText, Is.EqualTo("Earlier entries (1) total 10.00 days"));
+            Assert.That(result.ClosingTotal, Is.EqualTo(510m));
+        });
+    }
+
+    // ---------- Round 2, review C1: entries dated after the current year's end ----------
+
+    [Test]
+    public async Task C1_ResetRunEarly_CurrentViewStillEndsAtTheBalance()
+    {
+        // Today is 28 December 2026; the reset for 1 January 2027 has already been run (it was the first one recorded).
+        _today = Utc(2026, 12, 28);
+        AddReset(Utc(2027, 1, 1));
+        AddBalance(opening: 0m, accrued: 0m, used: 0m, carry: 5m);
+        AddEntry(LeaveLedgerEntryType.Opening, 8m, Utc(2026, 1, 1));
+        AddEntry(LeaveLedgerEntryType.Forfeit, -3m, Utc(2026, 12, 31));
+        AddEntry(LeaveLedgerEntryType.YearEndClose, -5m, Utc(2026, 12, 31));
+        AddEntry(LeaveLedgerEntryType.CarryForward, 5m, Utc(2027, 1, 1));
+
+        var result = await CreateSut().GetMineAsync(AnnualLeave, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(LeaveBalanceExplanationStatus.Ready));
+            Assert.That(result.Lines.Last().EntryType, Is.EqualTo("CarryForward"));
+            Assert.That(result.Lines.Last().DateText, Is.EqualTo("1 January 2027"), "labelled with its own date");
+            Assert.That(result.ClosingTotal, Is.EqualTo(5m));
+            Assert.That(result.ClosingTotal, Is.EqualTo(result.CurrentBalance));
+        });
+    }
+
+    [Test]
+    public async Task C1_ResetRunEarly_AfterEarlierResets_CurrentViewStillEndsAtTheBalance()
+    {
+        _today = Utc(2026, 12, 28);
+        AddReset(Utc(2026, 1, 1));
+        AddReset(Utc(2027, 1, 1));
+        AddBalance(opening: 0m, accrued: 0m, used: 0m, carry: 5m);
+        AddEntry(LeaveLedgerEntryType.CarryForward, 8m, Utc(2026, 1, 1));
+        AddEntry(LeaveLedgerEntryType.Forfeit, -3m, Utc(2026, 12, 31));
+        AddEntry(LeaveLedgerEntryType.YearEndClose, -5m, Utc(2026, 12, 31));
+        AddEntry(LeaveLedgerEntryType.CarryForward, 5m, Utc(2027, 1, 1));
+
+        var sut = CreateSut();
+        var current = await sut.GetMineAsync(AnnualLeave, null);
+        var byStart = await sut.GetMineAsync(AnnualLeave, "2026-01-01");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(current.LeaveYear.Label, Is.EqualTo("1 January – 31 December 2026"));
+            Assert.That(current.Lines.Select(x => x.EntryType), Is.EqualTo(new[] { "CarryForward", "Forfeit", "YearEndClose", "CarryForward" }));
+            Assert.That(current.ClosingTotal, Is.EqualTo(current.CurrentBalance));
+            Assert.That(byStart.LeaveYear.Value, Is.EqualTo("current"), "picking this year's start is the current view");
+            Assert.That(byStart.ClosingTotal, Is.EqualTo(5m));
+            Assert.That(current.LeaveYears.Select(x => x.Value), Does.Contain("2027-01-01"), "the next year can still be picked on its own");
+        });
+    }
+
+    [Test]
+    public async Task Round2_Before_IsRejectedWhenNotOffered()
+    {
+        _today = Utc(2027, 3, 1);
+        AddReset(Utc(2026, 1, 1));
+        AddBalance(opening: 0m, accrued: 2m, used: 0m);
+        AddEntry(LeaveLedgerEntryType.Accrual, 2m, Utc(2026, 3, 31));
+
+        var sut = CreateSut();
+        var ex = Assert.ThrowsAsync<BusinessRuleException>(() => sut.GetMineAsync(AnnualLeave, "before"));
+        var current = await sut.GetMineAsync(AnnualLeave, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Is.EqualTo("Leave year was not recognised."));
+            Assert.That(current.LeaveYears.Select(x => x.Value), Has.None.EqualTo("before"));
+        });
+    }
+
     // ---------- U27: access first ----------
 
     [Test]

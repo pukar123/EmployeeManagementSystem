@@ -38,6 +38,15 @@ public static class LeaveBalanceExplanationMessages
             ? $"Your balance of {LeaveAmountText.Total(balance, unit)} is correct. The detailed history starts once your leave administrator finishes a one-off setup, so earlier changes are shown as one line for now."
             : $"This balance of {LeaveAmountText.Total(balance, unit)} is correct. The detailed history starts once a leave administrator finishes a one-off setup, so earlier changes are shown as one line for now.";
 
-    public static string DoesNotAddUp(decimal ledgerTotal, decimal balance, LeaveUnit unit)
-        => $"These entries add up to {LeaveAmountText.Total(ledgerTotal, unit)}, but the balance is {LeaveAmountText.Total(balance, unit)}. Please ask your leave administrator to check it.";
+    /// <summary>
+    /// The employee is asked to contact their leave administrator; anyone else (a manager or the leave administrator
+    /// themselves) is pointed at the B17 consistency check, which lists the balance.
+    /// </summary>
+    public static string DoesNotAddUp(decimal ledgerTotal, decimal balance, LeaveUnit unit, bool viewerIsEmployee)
+    {
+        var totals = $"These entries add up to {LeaveAmountText.Total(ledgerTotal, unit)}, but the balance is {LeaveAmountText.Total(balance, unit)}.";
+        return viewerIsEmployee
+            ? $"{totals} Please ask your leave administrator to check it."
+            : $"{totals} The leave ledger consistency check lists this balance so it can be reviewed.";
+    }
 }

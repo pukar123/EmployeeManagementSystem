@@ -181,7 +181,7 @@ public class LeaveLedgerDescriberTests
             Assert.That(text.Description, Is.EqualTo("Given back: approved leave from 3 to 4 November 2026 was cancelled."));
             Assert.That(
                 text.Note,
-                Is.EqualTo("Only 8.00 of 16.00 could be restored because the balance's used amount was lower (for example after a year reset)."));
+                Is.EqualTo("Only 8.00 of 16.00 hours could be given back, because less leave was still recorded as used (for example after a year reset)."));
         });
     }
 
