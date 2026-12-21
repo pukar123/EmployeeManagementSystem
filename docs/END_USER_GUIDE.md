@@ -451,6 +451,12 @@ For HR and administrators:
 
 Linked employees can view balances, recent requests, and submit or cancel their own leave without the full admin sidebar.
 
+### Why is my balance this number? (B18)
+
+Press **Why this balance?** on the available balance card, or next to a leave type in the **Balances** list on the portal leave page. The dialog lists every recorded change to that balance, oldest first: the date, what happened in plain English (for example "Accrued for 1–31 October 2026 at the monthly rate of 2.92 hours." or "Leave taken from 3 to 4 November 2026, approved by Mia Manager."), the amount and the running balance, which ends at your current balance. Pick another **leave year** to see earlier years; "All entries" shows everything. If the detailed history has not been set up yet, earlier changes appear as one "Not yet itemised" line so the total still matches.
+
+Managers can open the same view for their direct reports from the employee profile's **Leave** tab, and leave admins for any employee (also from **Leave** with the employee picked). Anyone else sees "You don't have access to this employee's leave."
+
 ---
 
 ## 14. Tasks
