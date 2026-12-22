@@ -155,6 +155,9 @@ function ExplanationBody({
                     </span>
                     <span className="block">{line.description}</span>
                     {line.note ? <span className="mt-1 block text-xs text-muted-foreground">{line.note}</span> : null}
+                    {line.reason ? (
+                      <span className="mt-1 block text-xs text-muted-foreground">Reason: {line.reason}</span>
+                    ) : null}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{line.amountText}</td>
                   <td className="whitespace-nowrap px-3 py-2 text-right tabular-nums">{line.runningTotalText}</td>

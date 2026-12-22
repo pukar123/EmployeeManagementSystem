@@ -605,6 +605,100 @@ public class LeaveBalanceExplanationServiceTests
         });
     }
 
+    // ---------- B19: reasons, reversals and voided resets ----------
+
+    [Test]
+    public async Task B19_ReasonsShowOnManualLines_ReversedOriginalsGetANote_AndTheTotalStillEndsAtTheBalance()
+    {
+        _today = Utc(2026, 12, 22);
+        var balance = AddBalance(opening: 76m, accrued: 0m, used: 0m);
+        balance.AdjustedAmount = 7.60m;
+        AddEntry(LeaveLedgerEntryType.Opening, 76m, Utc(2026, 1, 1));
+        var mistake = AddEntry(LeaveLedgerEntryType.Adjustment, 76m, Utc(2026, 12, 3),
+            json: $"{{\"v\":1,\"kind\":\"Adjustment\",\"recordedByEmployeeId\":{M1}}}");
+        mistake.Reason = "Time in lieu for the stocktake.";
+        mistake.RecordedAtUtc = Utc(2026, 12, 3, 9);
+        var reversal = AddEntry(LeaveLedgerEntryType.Reversal, -76m, Utc(2026, 12, 3),
+            json: $"{{\"v\":1,\"reversedEntryType\":\"Adjustment\",\"reversedAmount\":76,\"reversedRecordedAt\":\"2026-12-03\",\"recordedByEmployeeId\":{M1}}}");
+        reversal.Reason = "Typed 76 instead of 7.60 hours by mistake.";
+        reversal.ReversesEntryId = mistake.Id;
+        reversal.RecordedAtUtc = Utc(2026, 12, 4, 9);
+        var right = AddEntry(LeaveLedgerEntryType.Adjustment, 7.60m, Utc(2026, 12, 3),
+            json: "{\"v\":1,\"kind\":\"Adjustment\",\"recordedByEmployeeId\":null}");
+        right.Reason = "Time in lieu for the stocktake.";
+
+        var result = await CreateSut().GetMineAsync(AnnualLeave, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.Status, Is.EqualTo(LeaveBalanceExplanationStatus.Ready));
+            Assert.That(result.Lines.Select(x => x.EntryType), Is.EqualTo(new[] { "Opening", "Adjustment", "Reversal", "Adjustment" }));
+            Assert.That(result.Lines.Select(x => x.Reason), Is.EqualTo(new[]
+            {
+                null,
+                "Time in lieu for the stocktake.",
+                "Typed 76 instead of 7.60 hours by mistake.",
+                "Time in lieu for the stocktake.",
+            }));
+            Assert.That(result.Lines[1].EntryLabel, Is.EqualTo("Adjusted"));
+            Assert.That(result.Lines[1].Description, Is.EqualTo("Balance increased by Mia Manager."));
+            Assert.That(result.Lines[1].Note, Is.EqualTo("Reversed on 4 December 2026."));
+            Assert.That(result.Lines[2].Description, Is.EqualTo("Reverses the adjustment made on 3 December 2026 (+76.00 hours) by Mia Manager."));
+            Assert.That(result.Lines[2].Note, Is.Null);
+            Assert.That(result.Lines[3].Description, Is.EqualTo("Balance increased by a leave administrator."));
+            Assert.That(result.Lines[3].Note, Is.Null);
+            Assert.That(result.Lines.Select(x => x.RunningTotal), Is.EqualTo(new[] { 76m, 152m, 76m, 83.60m }));
+            Assert.That(result.ClosingTotal, Is.EqualTo(result.CurrentBalance));
+            Assert.That(result.CurrentBalance, Is.EqualTo(83.60m));
+        });
+    }
+
+    [Test]
+    public async Task B19_AReversedPartialRefund_JoinsBothNotes()
+    {
+        _today = Utc(2026, 12, 22);
+        AddBalance(opening: 10m, accrued: 0m, used: 0m);
+        AddEntry(LeaveLedgerEntryType.Opening, 2m, Utc(2026, 1, 1));
+        var refund = AddEntry(LeaveLedgerEntryType.Refund, 8m, Utc(2026, 3, 9));
+        refund.Note = LeaveLedgerMessages.PartialRefundNote(8m, 16m);
+        // A reversal row pointing at it (only the note is under test here; refunds are never reversed from the UI).
+        var reversal = AddEntry(LeaveLedgerEntryType.Reversal, -8m, Utc(2026, 3, 9));
+        reversal.ReversesEntryId = refund.Id;
+        reversal.RecordedAtUtc = Utc(2026, 12, 20, 9);
+        AddEntry(LeaveLedgerEntryType.Adjustment, 8m, Utc(2026, 3, 9));
+
+        var result = await CreateSut().GetMineAsync(AnnualLeave, null);
+
+        Assert.That(result.Lines[1].Note, Is.EqualTo("Only 8.00 of 16.00 could be restored because the balance's used amount was lower (for example after a year reset). Reversed on 20 December 2026."));
+    }
+
+    [Test]
+    public async Task B19_AVoidedReset_IsNotALeaveYearBoundary()
+    {
+        _today = Utc(2026, 12, 22);
+        _runs.Add(new LeaveAccrualRun
+        {
+            Id = 40,
+            OrganizationId = OrganizationId,
+            RunKind = LeaveAccrualRunKind.YearReset,
+            AsOfDate = Utc(2026, 7, 1),
+            PeriodStartDate = Utc(2026, 7, 1),
+            PeriodEndDate = Utc(2027, 6, 30),
+            VoidedAtUtc = Utc(2026, 7, 2),
+            VoidReason = "Reset used the wrong cap.",
+        });
+        AddBalance(opening: 5m, accrued: 0m, used: 0m);
+        AddEntry(LeaveLedgerEntryType.Opening, 5m, Utc(2026, 3, 1));
+
+        var result = await CreateSut().GetMineAsync(AnnualLeave, null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.LeaveYear.Label, Is.EqualTo("1 January – 31 December 2026"), "calendar years, as if the reset never happened");
+            Assert.That(result.LeaveYears.Select(x => x.Value), Has.None.EqualTo("before"));
+        });
+    }
+
     // ---------- helpers ----------
 
     private static DateTime Utc(int year, int month, int day, int hour = 0) => new(year, month, day, hour, 0, 0, DateTimeKind.Utc);

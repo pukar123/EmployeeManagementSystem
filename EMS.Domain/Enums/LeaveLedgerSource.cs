@@ -20,4 +20,13 @@ public enum LeaveLedgerSource
 
     /// <summary>A leave-year reset.</summary>
     YearReset = 6,
+
+    /// <summary>B19: a leave admin's manual opening or adjustment.</summary>
+    ManualAdjustment = 7,
+
+    /// <summary>B19: a leave admin's reversal of a manual opening or adjustment.</summary>
+    ManualReversal = 8,
+
+    /// <summary>B19: a reversal written by voiding an accrual run or year reset.</summary>
+    RunVoid = 9,
 }

@@ -1,8 +1,8 @@
 namespace EMS.Domain.Enums;
 
 /// <summary>
-/// What a <see cref="DbModels.LeaveLedgerEntry"/> records (B17). Stored as an int. Values 8 and above are reserved for
-/// later adjustment and reversal entries (B19); add them only together with the check constraints in
+/// What a <see cref="DbModels.LeaveLedgerEntry"/> records (B17). Stored as an int. Values 8 to 10 were added by B19
+/// (manual openings, adjustments and reversals); add a new value only together with the check constraints in
 /// <c>LeaveLedgerEntryConfiguration</c>.
 /// </summary>
 public enum LeaveLedgerEntryType
@@ -29,4 +29,19 @@ public enum LeaveLedgerEntryType
     /// Leave lost at a year reset: negative when above the carry-forward cap, positive when a deficit is written off.
     /// </summary>
     Forfeit = 7,
+
+    /// <summary>
+    /// B19: leave brought in from outside EMS, entered by a leave admin with a reason. Added to the balance (never
+    /// "set to"); positive or negative, never 0. Not the same as <see cref="Opening"/>, which only the backfill writes.
+    /// </summary>
+    ManualOpening = 8,
+
+    /// <summary>B19: a correction up or down by a leave admin, with a reason. Positive or negative, never 0.</summary>
+    Adjustment = 9,
+
+    /// <summary>
+    /// B19: the exact negative of an earlier entry (<see cref="DbModels.LeaveLedgerEntry.ReversesEntryId"/>), written
+    /// by a leave admin's "Reverse" or by voiding an accrual run or year reset. An entry is reversed at most once.
+    /// </summary>
+    Reversal = 10,
 }

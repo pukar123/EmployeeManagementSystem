@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using EMS.API.IntegrationTests.Harness;
+using EMS.Application.DTOs.Leave;
 
 namespace EMS.API.IntegrationTests.Access;
 
@@ -23,12 +24,40 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
     private static string Explanation(SeededEmployee employee)
         => $"/api/LeaveBalances/employee/{employee.EmployeeId}/type/{LeaveExplainerSeed.AnnualLeaveTypeId}/explanation";
 
-    /// <summary>B18: the leave roles (<see cref="LeaveAccessSeed"/>) and the explanation rows (<see cref="LeaveExplainerSeed"/>).</summary>
+    // B19: the seven balance adjustment and run void endpoints (LeaveAdjustmentSeed access rows, all in O1).
+    private static readonly string AdjustmentsOfE1 =
+        $"/api/LeaveAdjustments/employee/{TestSeed.E1.EmployeeId}/type/{LeaveAdjustmentSeed.AccessAnnualLeaveTypeId}";
+
+    private static readonly string AdjustE1 = AdjustmentsOfE1 + "/adjustment";
+    private static readonly string RunsOfO1 = $"/api/LeaveOperations/runs?organizationId={TestSeed.O1.Id}&includeVoided=true";
+    private static readonly string PreviewRun = $"/api/LeaveOperations/runs/{LeaveAdjustmentSeed.AccessRunId}/void-preview";
+    private static readonly string VoidRun = $"/api/LeaveOperations/runs/{LeaveAdjustmentSeed.AccessRunId}/void";
+
+    private static string OpeningOfE1(int leaveTypeId) => $"/api/LeaveAdjustments/employee/{TestSeed.E1.EmployeeId}/type/{leaveTypeId}/opening";
+
+    private static string Reverse(long entryId) => $"/api/LeaveAdjustments/entries/{entryId}/reverse";
+
+    private static CreateLeaveBalanceAdjustmentRequestModel OneHour => new()
+    {
+        Amount = 1m,
+        EffectiveDate = DateOnly.FromDateTime(DateTime.UtcNow),
+        Reason = "B19 access check: one hour added.",
+    };
+
+    private static ReverseLeaveLedgerEntryRequestModel ReverseBody => new() { Reason = "B19 access check: reversed." };
+
+    private static VoidLeaveRunRequestModel VoidBody => new() { Reason = "B19 access check: run voided." };
+
+    /// <summary>
+    /// B18: the leave roles (<see cref="LeaveAccessSeed"/>) and the explanation rows (<see cref="LeaveExplainerSeed"/>);
+    /// B19: the adjustment rows (<see cref="LeaveAdjustmentSeed.AddAccessRowsAsync"/>).
+    /// </summary>
     [OneTimeSetUp]
     public async Task AddLeaveRowsAsync()
     {
         await Factory.ChangeDatabaseAsync(db => LeaveAccessSeed.AddRowsAsync(db, Factory.PrivateRootPath));
         await Factory.ChangeDatabaseAsync(LeaveExplainerSeed.AddRowsAsync);
+        await Factory.ChangeDatabaseAsync(LeaveAdjustmentSeed.AddAccessRowsAsync);
     }
 
     private static IEnumerable<TestCaseData> StatusCases()
@@ -62,6 +91,85 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
         yield return Case("B18 I11", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, MyExplanation, HttpStatusCode.OK);
         yield return Case("B18 I12", TestUsers.NoRole, HttpMethod.Get, MyExplanation, HttpStatusCode.Forbidden);
         yield return Case("B18 I13", TestUsers.Anonymous, HttpMethod.Get, MyExplanation, HttpStatusCode.Unauthorized);
+
+        foreach (var row in B19Cases())
+            yield return row;
+    }
+
+    /// <summary>
+    /// B19 P1 to P7: leave admins (unlinked) and admins may adjust (200); voiding runs is for full admins only until B33
+    /// (Delivery manager decision), so a leave admin who is not an admin gets 403 on the three run endpoints. Nobody
+    /// else may use any of them (403), a leave admin linked to E1 may not change E1's own balance (403), and no token is
+    /// 401. Rows that succeed each use their own row (opening leave type, adjustment to reverse) so the order does not matter.
+    /// </summary>
+    private static IEnumerable<TestCaseData> B19Cases()
+    {
+        var leaveAdmin = TestUsers.Unlinked(LeaveAccessSeed.LeaveOfficerRole);
+        var admin = TestUsers.Admin;
+        var leaveAdminLinkedToE1 = TestUsers.LinkedTo(TestSeed.E1, LeaveAccessSeed.LeaveOfficerRole);
+        var denied = new[]
+        {
+            TestUsers.Employee(TestSeed.E1),
+            TestUsers.Manager(TestSeed.M1),
+            TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveUserRole),
+            TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveSettingsOnlyRole),
+            TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveOverviewOnlyRole),
+            TestUsers.NoRole,
+        };
+        var openingA = OpeningOfE1(LeaveAdjustmentSeed.AccessOpeningLeaveTypeA);
+        var openingB = OpeningOfE1(LeaveAdjustmentSeed.AccessOpeningLeaveTypeB);
+        var reverseDenied = Reverse(LeaveAdjustmentSeed.AccessAdjustmentDenied);
+
+        // P1 list adjustments, P2 opening, P3 adjustment, P4 reverse.
+        yield return Case("B19 P1", leaveAdmin, HttpMethod.Get, AdjustmentsOfE1, HttpStatusCode.OK);
+        yield return Case("B19 P1", admin, HttpMethod.Get, AdjustmentsOfE1, HttpStatusCode.OK);
+        yield return Case("B19 P2", leaveAdmin, HttpMethod.Post, openingA, HttpStatusCode.OK, OneHour);
+        yield return Case("B19 P2", admin, HttpMethod.Post, openingB, HttpStatusCode.OK, OneHour);
+        yield return Case("B19 P3", leaveAdmin, HttpMethod.Post, AdjustE1, HttpStatusCode.OK, OneHour);
+        yield return Case("B19 P3", admin, HttpMethod.Post, AdjustE1, HttpStatusCode.OK, OneHour);
+        yield return Case("B19 P4", leaveAdmin, HttpMethod.Post, Reverse(LeaveAdjustmentSeed.AccessAdjustmentForLeaveAdmin), HttpStatusCode.OK, ReverseBody);
+        yield return Case("B19 P4", admin, HttpMethod.Post, Reverse(LeaveAdjustmentSeed.AccessAdjustmentForAdmin), HttpStatusCode.OK, ReverseBody);
+
+        // Own balance (AC 48).
+        yield return Case("B19 P2 own", leaveAdminLinkedToE1, HttpMethod.Post, openingA, HttpStatusCode.Forbidden, OneHour);
+        yield return Case("B19 P3 own", leaveAdminLinkedToE1, HttpMethod.Post, AdjustE1, HttpStatusCode.Forbidden, OneHour);
+        yield return Case("B19 P4 own", leaveAdminLinkedToE1, HttpMethod.Post, reverseDenied, HttpStatusCode.Forbidden, ReverseBody);
+
+        // P5 list runs, P6 void preview, P7 void: full admins only (Delivery manager decision).
+        yield return Case("B19 P5", admin, HttpMethod.Get, RunsOfO1, HttpStatusCode.OK);
+        yield return Case("B19 P6", admin, HttpMethod.Get, PreviewRun, HttpStatusCode.OK);
+        yield return Case("B19 P7", admin, HttpMethod.Post, VoidRun, HttpStatusCode.OK, VoidBody);
+        yield return Case("B19 P5 leave admin", leaveAdmin, HttpMethod.Get, RunsOfO1, HttpStatusCode.Forbidden);
+        yield return Case("B19 P6 leave admin", leaveAdmin, HttpMethod.Get, PreviewRun, HttpStatusCode.Forbidden);
+        yield return Case("B19 P7 leave admin", leaveAdmin, HttpMethod.Post, VoidRun, HttpStatusCode.Forbidden, VoidBody);
+
+        var number = 0;
+        foreach (var user in denied)
+        {
+            number++;
+            yield return Case($"B19 D{number} P1", user, HttpMethod.Get, AdjustmentsOfE1, HttpStatusCode.Forbidden);
+            yield return Case($"B19 D{number} P2", user, HttpMethod.Post, openingA, HttpStatusCode.Forbidden, OneHour);
+            yield return Case($"B19 D{number} P3", user, HttpMethod.Post, AdjustE1, HttpStatusCode.Forbidden, OneHour);
+            yield return Case($"B19 D{number} P4", user, HttpMethod.Post, reverseDenied, HttpStatusCode.Forbidden, ReverseBody);
+            yield return Case($"B19 D{number} P5", user, HttpMethod.Get, RunsOfO1, HttpStatusCode.Forbidden);
+            yield return Case($"B19 D{number} P6", user, HttpMethod.Get, PreviewRun, HttpStatusCode.Forbidden);
+            yield return Case($"B19 D{number} P7", user, HttpMethod.Post, VoidRun, HttpStatusCode.Forbidden, VoidBody);
+        }
+
+        var anonymous = TestUsers.Anonymous;
+        yield return Case("B19 A P1", anonymous, HttpMethod.Get, AdjustmentsOfE1, HttpStatusCode.Unauthorized);
+        yield return Case("B19 A P2", anonymous, HttpMethod.Post, openingA, HttpStatusCode.Unauthorized, OneHour);
+        yield return Case("B19 A P3", anonymous, HttpMethod.Post, AdjustE1, HttpStatusCode.Unauthorized, OneHour);
+        yield return Case("B19 A P4", anonymous, HttpMethod.Post, reverseDenied, HttpStatusCode.Unauthorized, ReverseBody);
+        yield return Case("B19 A P5", anonymous, HttpMethod.Get, RunsOfO1, HttpStatusCode.Unauthorized);
+        yield return Case("B19 A P6", anonymous, HttpMethod.Get, PreviewRun, HttpStatusCode.Unauthorized);
+        yield return Case("B19 A P7", anonymous, HttpMethod.Post, VoidRun, HttpStatusCode.Unauthorized, VoidBody);
+
+        // AC 50: no access and an id that does not exist is 403, never 404; with access it is 404.
+        yield return Case("B19 N1", TestUsers.Employee(TestSeed.E1), HttpMethod.Post, Reverse(7_999_999), HttpStatusCode.Forbidden, ReverseBody);
+        yield return Case("B19 N2", leaveAdmin, HttpMethod.Post, Reverse(7_999_999), HttpStatusCode.NotFound, ReverseBody);
+        yield return Case("B19 N3", TestUsers.NoRole, HttpMethod.Get, "/api/LeaveOperations/runs/7999999/void-preview", HttpStatusCode.Forbidden);
+        yield return Case("B19 N4", admin, HttpMethod.Get, "/api/LeaveOperations/runs/7999999/void-preview", HttpStatusCode.NotFound);
     }
 
     [TestCaseSource(nameof(StatusCases))]

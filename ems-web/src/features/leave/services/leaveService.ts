@@ -16,6 +16,14 @@ import type {
   LeaveAttachment,
   LeaveBalanceExplanation,
   LeaveBalanceExplanationTarget,
+  CreateLeaveBalanceAdjustmentPayload,
+  LeaveBalanceAdjustments,
+  LeaveBalanceChangeResult,
+  LeaveRunListItem,
+  LeaveRunVoidPreview,
+  LeaveRunVoidResult,
+  ReverseLeaveLedgerEntryPayload,
+  VoidLeaveRunPayload,
 } from "../types/leave.types";
 
 export const leaveService = {
@@ -59,6 +67,66 @@ export const leaveService = {
     const { data } = await emsHttpClient.get<LeaveBalanceExplanation>(url, {
       params: leaveYear ? { leaveYear } : undefined,
     });
+    return data;
+  },
+
+  /** B19: the Adjust dialog's data for one employee and leave type (leave admins only). */
+  getBalanceAdjustments: async (employeeId: number, leaveTypeId: number): Promise<LeaveBalanceAdjustments> => {
+    const { data } = await emsHttpClient.get<LeaveBalanceAdjustments>(
+      `/api/LeaveAdjustments/employee/${employeeId}/type/${leaveTypeId}`,
+    );
+    return data;
+  },
+
+  /** B19: adds an opening balance (creates the balance when there is none). */
+  addOpeningBalance: async (
+    employeeId: number,
+    leaveTypeId: number,
+    payload: CreateLeaveBalanceAdjustmentPayload,
+  ): Promise<LeaveBalanceChangeResult> => {
+    const { data } = await emsHttpClient.post<LeaveBalanceChangeResult>(
+      `/api/LeaveAdjustments/employee/${employeeId}/type/${leaveTypeId}/opening`,
+      payload,
+    );
+    return data;
+  },
+
+  /** B19: adjusts an existing balance up or down. */
+  addBalanceAdjustment: async (
+    employeeId: number,
+    leaveTypeId: number,
+    payload: CreateLeaveBalanceAdjustmentPayload,
+  ): Promise<LeaveBalanceChangeResult> => {
+    const { data } = await emsHttpClient.post<LeaveBalanceChangeResult>(
+      `/api/LeaveAdjustments/employee/${employeeId}/type/${leaveTypeId}/adjustment`,
+      payload,
+    );
+    return data;
+  },
+
+  /** B19: reverses a manual opening or adjustment. */
+  reverseLedgerEntry: async (entryId: number, payload: ReverseLeaveLedgerEntryPayload): Promise<LeaveBalanceChangeResult> => {
+    const { data } = await emsHttpClient.post<LeaveBalanceChangeResult>(`/api/LeaveAdjustments/entries/${entryId}/reverse`, payload);
+    return data;
+  },
+
+  /** B19: the organisation's accrual runs and year resets (full admins only). */
+  getLeaveRuns: async (organizationId: number, includeVoided = true): Promise<LeaveRunListItem[]> => {
+    const { data } = await emsHttpClient.get<LeaveRunListItem[]>("/api/LeaveOperations/runs", {
+      params: { organizationId, includeVoided },
+    });
+    return data;
+  },
+
+  /** B19: what voiding a run would do. */
+  getRunVoidPreview: async (runId: number): Promise<LeaveRunVoidPreview> => {
+    const { data } = await emsHttpClient.get<LeaveRunVoidPreview>(`/api/LeaveOperations/runs/${runId}/void-preview`);
+    return data;
+  },
+
+  /** B19: voids a run so its period or leave year can be run again. */
+  voidRun: async (runId: number, payload: VoidLeaveRunPayload): Promise<LeaveRunVoidResult> => {
+    const { data } = await emsHttpClient.post<LeaveRunVoidResult>(`/api/LeaveOperations/runs/${runId}/void`, payload);
     return data;
   },
 

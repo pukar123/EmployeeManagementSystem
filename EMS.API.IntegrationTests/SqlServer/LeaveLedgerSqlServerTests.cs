@@ -186,6 +186,7 @@ public sealed class LeaveLedgerSqlServerTests : SqlServerTestFixture
                 "IX_LeaveLedgerEntries_OrganizationId|0|0",
                 "UX_LeaveLedgerEntries_Opening|1|1",
                 "UX_LeaveLedgerEntries_Request|1|1",
+                "UX_LeaveLedgerEntries_Reverses|1|1", // B19
                 "UX_LeaveLedgerEntries_Run|1|1",
             }));
             Assert.That(checks, Is.EqualTo(new[]
@@ -194,6 +195,8 @@ public sealed class LeaveLedgerSqlServerTests : SqlServerTestFixture
                 "CK_LeaveLedgerEntries_AmountSign",
                 "CK_LeaveLedgerEntries_Cause",
                 "CK_LeaveLedgerEntries_EntryType",
+                "CK_LeaveLedgerEntries_Reason", // B19
+                "CK_LeaveLedgerEntries_Reversal", // B19
             }));
             Assert.That(triggers, Is.EqualTo(new[] { "TR_LeaveLedgerEntries_AppendOnly|1|0" }), "enabled INSTEAD OF trigger");
             Assert.That(triggerEvents, Is.EqualTo(new[] { "DELETE", "UPDATE" }));

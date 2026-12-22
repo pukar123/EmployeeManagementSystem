@@ -11,4 +11,11 @@ public interface ILeaveAdminAccessService
 {
     /// <summary>True when the current user is a leave admin. Admins are answered without a menu query.</summary>
     Task<bool> IsLeaveAdminAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// B19: true when the current user is a full admin (role <c>ADMIN</c> or <c>ADMINISTRATOR</c>), not only a leave
+    /// admin. Voiding accrual runs and year resets is limited to full admins until B33 scopes leave admins to an
+    /// organisation.
+    /// </summary>
+    Task<bool> IsAdminAsync(CancellationToken cancellationToken = default);
 }

@@ -2,6 +2,7 @@ using System.Text.Json;
 using EMS.Application.Services.Authorization;
 using EMS.Domain.Database;
 using EMS.Domain.DbModels;
+using EMS.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -15,9 +16,19 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
         nameof(AuditTrailEntry),
 
         // B17: a ledger entry is itself the record of who changed a balance, when, why and with which inputs. The
-        // balance change it accompanies is still audited.
+        // balance change it accompanies is still audited. B19: except a leave admin's manual entries (see below).
         nameof(LeaveLedgerEntry),
     };
+
+    /// <summary>
+    /// B19: ledger entries a person wrote by hand (manual openings, adjustments and their reversals) are audited, so
+    /// "who, when, what and why" is in the audit trail. System entries, and the many reversals of a run void, are not.
+    /// </summary>
+    private static readonly HashSet<LeaveLedgerSource> AuditedLedgerSources =
+    [
+        LeaveLedgerSource.ManualAdjustment,
+        LeaveLedgerSource.ManualReversal,
+    ];
 
     private readonly IAuditContextAccessor _auditContextAccessor;
 
@@ -61,6 +72,9 @@ public sealed class AuditSaveChangesInterceptor : SaveChangesInterceptor
 
         if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
             return false;
+
+        if (entry.Entity is LeaveLedgerEntry ledgerEntry)
+            return entry.State == EntityState.Added && AuditedLedgerSources.Contains(ledgerEntry.Source);
 
         var entityName = entry.Metadata.ClrType.Name;
         if (ExcludedEntityNames.Contains(entityName))

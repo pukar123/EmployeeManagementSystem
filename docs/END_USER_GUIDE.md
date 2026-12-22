@@ -457,6 +457,12 @@ Press **Why this balance?** on the available balance card, or next to a leave ty
 
 Managers can open the same view for their direct reports from the employee profile's **Leave** tab, and leave admins for any employee (also from **Leave** with the employee picked). Anyone else sees "You don't have access to this employee's leave."
 
+### Adjusting a balance, opening balances and voiding a run (B19)
+
+Leave admins see **Adjust** next to each balance on an employee's **Leave** tab, and **Add opening balance** above the list (never on their own profile: someone else must change your leave). Every change needs a written reason of 10 to 500 characters, which the employee sees in "Why this balance?". Amounts are in the leave type's unit, at most 2 decimal places, up to 365 days or 3,000 hours per change; the date must be in the current leave year and not in the future. A change that would leave the balance below zero needs the "Allow a negative balance" box. An opening balance (leave brought in from outside EMS) is added to the balance, once per leave year. Nothing is ever edited or deleted: a mistake is fixed with **Reverse** in "Changes made by leave administrators", which writes the exact opposite entry.
+
+Full admins also see **Accrual and year-reset runs** on the Leave Admin page. **Void** shows what it would undo (entries, employees, balances that would go below zero), then reverses every entry of the run so the period or leave year can be run again. An accrual can't be voided once its leave year has been reset (void the reset first), and a year reset can't be voided once anything has happened since (correct balances with adjustments instead).
+
 ---
 
 ## 14. Tasks

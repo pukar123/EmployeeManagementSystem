@@ -297,12 +297,13 @@ Acceptance:
 - Tests cover access rules and the running total.
 
 ## B19 — Balance adjustments and opening balances with reasons
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, frontend
 Depends-on: B18
 Sources: Idea 8, inventory 1.7 gap
 Goal: Today a balance can only change through accrual runs. Let leave admins set an opening balance or make an adjustment, always with a written reason, recorded as a ledger entry and in the audit trail. Adjustments cannot be edited or deleted; a mistake is fixed with a reversing adjustment.
+Done-note: 2026-12-23 feature/b19-balance-adjustments
 Acceptance:
 - (Reviewer 2026-11-29) Admins can void a wrong accrual or reset run with a reason, so the period can be run again correctly.
 - Leave admins can add an opening balance or adjustment with a required reason; others get 403.
@@ -319,6 +320,7 @@ Depends-on: B12
 Sources: Idea 7
 Goal: Add an admin page listing plain-English checks using data EMS already holds, each with a count, a short "why this matters" note and a link to fix it. First set: employees with no manager, documents expiring within 30 days, leave accrual not run for the last completed period, leave requests pending more than 5 days, employees with no linked login, and overdue onboarding tasks. Read-only, no score.
 Acceptance:
+- (Reviewer 2026-12-23, B19) Flag unusual manual balance changes: two leave admins adjusting each other's balances, many adjustments by one person, or large totals in a short time; and give admins a simple audit view of adjustments and run voids.
 - Only admins can open the page (403 for others).
 - Each check shows a count and links to the screen that fixes it.
 - Each check has a one-sentence explanation in plain English.
@@ -483,6 +485,7 @@ Depends-on: B06
 Sources: Reviewer 2026-11-22 (B06 review)
 Goal: Since B06 a role given the `leave.admin` menu counts as a leave admin, but nothing limits that person to their own organisation: they can run accrual or year reset, edit leave types and see the summary and any employee's leave across organisations. Scope leave-admin actions to the caller's linked employee's organisation (full admins keep cross-organisation access).
 Acceptance:
+- (Reviewer 2026-12-23, B19) Balance adjustments, manual openings and reversals, and (once opened to leave admins) run voids, are limited to the leave admin's own organisation.
 - (Reviewer 2026-12-22, B18) The balance explanation endpoint for another employee follows the same organisation scoping (leave admins see only their own organisation).
 - (Reviewer 2026-11-29) The accrual balance query also filters by organisation.
 - (Reviewer 2026-11-25) Document admins (roles given the `documents.admin` menu) are limited to their own organisation too.
@@ -644,6 +647,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-23, B19) Adjustment and void tidy-ups: a SQL Server race test for a reset void against an adjustment or approval on a balance the reset never touched; the year-reset guard also checks that the ledger sum equals the stored balance; fewer duplicate audit rows (unchanged run rows on every adjustment, every balance on a reset void); the runs list makes one query per run; accessibility gaps in the adjust and void dialogs; the runs card shows a spinner to leave admins before hiding; an accrual void does not roll back BalanceAsOfUtc (documented).
 - (Reviewer and Tester 2026-12-22, B18) Balance explanation tidy-ups: a SQL Server test that runs the database-side 500-line cap and brought-forward total; the "doesn't add up" wording for managers points to a check only admins can open; the leave year change shows a spinner flash; component tests for the dialog once a DOM test set-up exists.
 - (Reviewer and Tester 2026-12-20, B17) Leave ledger tidy-ups: the backfill runs as one big transaction with an audit row per balance (batch it); entry dates come from two different clocks (use one); the migration's Down drops all ledger history (document or keep a copy); deleting an organisation gives a 500 (already the case before B17); accepting a flagged balance whose amount is already fully explained by entries writes no Opening entry, so the year reset keeps refusing — clear the flag in that case and add a test; add a test for the no-tracking ledger read.
 - (Reviewer 2026-12-04, B16) An admin action to sign everyone out (revoke all refresh tokens), because changing the signing key does not end existing sessions; document it in the README key-rotation steps.

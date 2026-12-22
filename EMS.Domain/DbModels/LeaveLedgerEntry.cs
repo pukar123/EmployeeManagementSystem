@@ -59,6 +59,18 @@ public class LeaveLedgerEntry
     /// <summary>A plain-English note, for example when a refund could only be partly restored.</summary>
     public string? Note { get; set; }
 
+    /// <summary>
+    /// B19: the entry this one reverses (<see cref="LeaveLedgerEntryType.Reversal"/> only, required there). A filtered
+    /// unique index allows one reversal per entry.
+    /// </summary>
+    public long? ReversesEntryId { get; set; }
+
+    /// <summary>
+    /// B19: the written reason a person gave (manual openings, adjustments and reversals only; 10 to 500 characters,
+    /// trimmed). Kept apart from <see cref="Note"/>, which holds system notes. Shown to the employee.
+    /// </summary>
+    public string? Reason { get; set; }
+
     public LeaveBalance LeaveBalance { get; set; } = null!;
     public LeaveAccrualRun? LeaveAccrualRun { get; set; }
 }
