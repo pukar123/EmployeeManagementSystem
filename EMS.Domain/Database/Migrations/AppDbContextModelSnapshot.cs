@@ -1075,6 +1075,17 @@ namespace EMS.Domain.Database.Migrations
                     b.Property<int>("RunKind")
                         .HasColumnType("int");
 
+                    b.Property<string>("VoidReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("VoidedAtUtc")
+                        .IsConcurrencyToken()
+                        .HasColumnType("datetime2");
+
+                    b.Property<int?>("VoidedByUserId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("LeaveTypeId");
@@ -1082,18 +1093,20 @@ namespace EMS.Domain.Database.Migrations
                     b.HasIndex("OrganizationId", "RunKind", "PeriodStartDate")
                         .IsUnique()
                         .HasDatabaseName("UX_LeaveAccrualRuns_YearReset_Period")
-                        .HasFilter("[RunKind] = 2 AND [LeaveTypeId] IS NULL");
+                        .HasFilter("[RunKind] = 2 AND [LeaveTypeId] IS NULL AND [VoidedAtUtc] IS NULL");
 
                     b.HasIndex("OrganizationId", "LeaveTypeId", "RunKind", "PeriodStartDate")
                         .IsUnique()
                         .HasDatabaseName("UX_LeaveAccrualRuns_Accrual_Period")
-                        .HasFilter("[RunKind] = 1 AND [LeaveTypeId] IS NOT NULL");
+                        .HasFilter("[RunKind] = 1 AND [LeaveTypeId] IS NOT NULL AND [VoidedAtUtc] IS NULL");
 
                     b.ToTable("LeaveAccrualRuns", "org", t =>
                         {
                             t.HasCheckConstraint("CK_LeaveAccrualRuns_KindLeaveType", "([RunKind] = 1 AND [LeaveTypeId] IS NOT NULL) OR ([RunKind] = 2 AND [LeaveTypeId] IS NULL)");
 
                             t.HasCheckConstraint("CK_LeaveAccrualRuns_PeriodOrder", "[PeriodEndDate] >= [PeriodStartDate]");
+
+                            t.HasCheckConstraint("CK_LeaveAccrualRuns_Void", "([VoidedAtUtc] IS NULL AND [VoidedByUserId] IS NULL AND [VoidReason] IS NULL) OR ([VoidedAtUtc] IS NOT NULL AND [VoidReason] IS NOT NULL AND LEN(LTRIM([VoidReason])) >= 10)");
                         });
                 });
 
@@ -1218,11 +1231,18 @@ namespace EMS.Domain.Database.Migrations
                     b.Property<DateTime?>("PeriodStartDate")
                         .HasColumnType("date");
 
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<DateTime>("RecordedAtUtc")
                         .HasColumnType("datetime2");
 
                     b.Property<int?>("RecordedByUserId")
                         .HasColumnType("int");
+
+                    b.Property<long?>("ReversesEntryId")
+                        .HasColumnType("bigint");
 
                     b.Property<int>("Source")
                         .HasColumnType("int");
@@ -1241,6 +1261,11 @@ namespace EMS.Domain.Database.Migrations
                     b.HasIndex("LeaveTypeId");
 
                     b.HasIndex("OrganizationId");
+
+                    b.HasIndex("ReversesEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LeaveLedgerEntries_Reverses")
+                        .HasFilter("[ReversesEntryId] IS NOT NULL");
 
                     b.HasIndex("LeaveBalanceId", "EffectiveDate", "Id")
                         .HasDatabaseName("IX_LeaveLedgerEntries_LeaveBalanceId_EffectiveDate");
@@ -1261,11 +1286,15 @@ namespace EMS.Domain.Database.Migrations
 
                             t.HasCheckConstraint("CK_LeaveLedgerEntries_AccrualPeriod", "[EntryType] <> 2 OR ([PeriodStartDate] IS NOT NULL AND [PeriodEndDate] IS NOT NULL AND [PeriodEndDate] >= [PeriodStartDate])");
 
-                            t.HasCheckConstraint("CK_LeaveLedgerEntries_AmountSign", "[EntryType] = 1 OR ([EntryType] IN (2,4,5) AND [Amount] > 0) OR ([EntryType] IN (3,6) AND [Amount] < 0) OR ([EntryType] = 7 AND [Amount] <> 0)");
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_AmountSign", "[EntryType] = 1 OR ([EntryType] IN (2,4,5) AND [Amount] > 0) OR ([EntryType] IN (3,6) AND [Amount] < 0) OR ([EntryType] = 7 AND [Amount] <> 0) OR ([EntryType] IN (8,9,10) AND [Amount] <> 0)");
 
-                            t.HasCheckConstraint("CK_LeaveLedgerEntries_Cause", "([EntryType] = 1 AND [LeaveRequestId] IS NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (3,4) AND [LeaveRequestId] IS NOT NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (2,5,6,7) AND [LeaveAccrualRunId] IS NOT NULL AND [LeaveRequestId] IS NULL)");
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_Cause", "([EntryType] = 1 AND [LeaveRequestId] IS NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (3,4) AND [LeaveRequestId] IS NOT NULL AND [LeaveAccrualRunId] IS NULL) OR ([EntryType] IN (2,5,6,7) AND [LeaveAccrualRunId] IS NOT NULL AND [LeaveRequestId] IS NULL) OR ([EntryType] IN (8,9,10) AND [LeaveRequestId] IS NULL AND [LeaveAccrualRunId] IS NULL)");
 
-                            t.HasCheckConstraint("CK_LeaveLedgerEntries_EntryType", "[EntryType] BETWEEN 1 AND 7");
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_EntryType", "[EntryType] BETWEEN 1 AND 10");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_Reason", "[EntryType] NOT IN (8,9,10) OR ([Reason] IS NOT NULL AND LEN(LTRIM([Reason])) >= 10)");
+
+                            t.HasCheckConstraint("CK_LeaveLedgerEntries_Reversal", "([EntryType] = 10 AND [ReversesEntryId] IS NOT NULL) OR ([EntryType] <> 10 AND [ReversesEntryId] IS NULL)");
                         });
                 });
 
@@ -2463,6 +2492,11 @@ namespace EMS.Domain.Database.Migrations
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("EMS.Domain.DbModels.LeaveLedgerEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ReversesEntryId")
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.Navigation("LeaveAccrualRun");
 

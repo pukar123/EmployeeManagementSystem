@@ -300,7 +300,8 @@ public class LeaveLedgerDescriberTests
     [Test]
     public void U18_UnknownEntryType_IsAChange()
     {
-        var entry = Entry((LeaveLedgerEntryType)8, 1m, Utc(2026, 10, 31), LeaveLedgerSource.Backfill);
+        // B19 made 8 to 10 known types (ManualOpening, Adjustment, Reversal), so an unknown type is now 99.
+        var entry = Entry((LeaveLedgerEntryType)99, 1m, Utc(2026, 10, 31), LeaveLedgerSource.Backfill);
         entry.InputsJson = "{\"v\":1,\"something\":\"new\"}";
 
         var text = Describe(entry);

@@ -73,9 +73,10 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         if (policies.Count == 0)
             throw new BusinessRuleException(LeaveAccrualMessages.NoActiveRules);
 
-        // G2: never accrue into a leave year that has already been closed by a later reset.
+        // G2: never accrue into a leave year that has already been closed by a later reset. B19: voided runs are
+        // treated as if they never happened, here and in every run query below.
         var latestResetStart = await _runRepository.GetQueryable()
-            .Where(x => x.OrganizationId == organizationId && x.RunKind == LeaveAccrualRunKind.YearReset)
+            .Where(x => x.OrganizationId == organizationId && x.RunKind == LeaveAccrualRunKind.YearReset && x.VoidedAtUtc == null)
             .Select(x => (DateTime?)x.PeriodStartDate)
             .MaxAsync(cancellationToken);
         if (latestResetStart.HasValue && asOfDate < latestResetStart.Value.Date)
@@ -101,6 +102,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             .Where(x =>
                 x.OrganizationId == organizationId &&
                 x.RunKind == LeaveAccrualRunKind.Accrual &&
+                x.VoidedAtUtc == null &&
                 x.LeaveTypeId.HasValue &&
                 leaveTypeIds.Contains(x.LeaveTypeId.Value) &&
                 x.PeriodStartDate <= latestEnd &&
@@ -126,6 +128,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
                 x.OrganizationId == organizationId &&
                 x.RunKind == LeaveAccrualRunKind.Accrual &&
                 x.RecordsLedgerEntries &&
+                x.VoidedAtUtc == null &&
                 x.LeaveTypeId.HasValue &&
                 leaveTypeIds.Contains(x.LeaveTypeId.Value) &&
                 x.PeriodStartDate >= leaveYearFloor)
@@ -169,6 +172,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
             .Where(x =>
                 x.OrganizationId == organizationId &&
                 x.RunKind == LeaveAccrualRunKind.YearReset &&
+                x.VoidedAtUtc == null &&
                 x.PeriodStartDate >= startDate)
             .ToListAsync(cancellationToken);
 
@@ -214,6 +218,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
 
         // Review C6: a reset would turn a balance still doubled by the old reset bug into a real carry and erase the
         // fingerprint, so it waits until every such balance has been corrected or accepted by the ledger backfill.
+        // B19 (requirements §2.3): only the backfill's Opening (type 1) counts as reviewed, never a ManualOpening.
         var looksDoubledIds = balances.Where(LeaveLedgerWriter.LooksDoubledFromOldReset).Select(x => x.Id).ToList();
         if (looksDoubledIds.Count > 0)
         {
@@ -333,12 +338,20 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
         foreach (var balance in balances)
             context.Balances.TryAdd((balance.EmployeeId, balance.LeaveTypeId), balance);
 
+        // B19: an accrual whose run was voided has been reversed, so it no longer counts as "already has this period"
+        // (otherwise a re-run after a void would skip every employee).
+        var voidedRunIds = await _runRepository.GetQueryable()
+            .AsNoTracking()
+            .Where(x => x.OrganizationId == organizationId && x.VoidedAtUtc != null)
+            .Select(x => x.Id)
+            .ToListAsync(cancellationToken);
         var accrued = await _ledgerRepository.GetQueryable()
             .AsNoTracking()
             .Where(x =>
                 x.EntryType == LeaveLedgerEntryType.Accrual &&
                 leaveTypeIds.Contains(x.LeaveTypeId) &&
-                x.PeriodEndDate >= leaveYearFloor)
+                x.PeriodEndDate >= leaveYearFloor &&
+                (x.LeaveAccrualRunId == null || !voidedRunIds.Contains(x.LeaveAccrualRunId.Value)))
             .Select(x => new { x.EmployeeId, x.LeaveTypeId, x.PeriodStartDate, x.PeriodEndDate })
             .ToListAsync(cancellationToken);
         foreach (var entry in accrued.Where(x => x.PeriodStartDate.HasValue && x.PeriodEndDate.HasValue))

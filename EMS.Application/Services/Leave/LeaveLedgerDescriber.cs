@@ -16,7 +16,7 @@ public static class LeaveLedgerDescriber
     /// <summary>The entry type name of the synthetic "not yet itemised" line (requirements §7).</summary>
     public const string NotYetItemisedType = "NotYetItemised";
 
-    /// <summary>The entry type name sent for an entry type EMS does not know yet (B19 adds 8 and above).</summary>
+    /// <summary>The entry type name sent for an entry type EMS does not know.</summary>
     public const string UnknownType = "Change";
 
     public const string NotYetItemisedLabel = "Not yet itemised";
@@ -27,7 +27,10 @@ public static class LeaveLedgerDescriber
     /// <summary>The text for one entry.</summary>
     /// <param name="entry">The ledger entry.</param>
     /// <param name="unit">The leave type's current unit.</param>
-    /// <param name="reviewerName">Finds a reviewer's name by employee id; returns null when not found.</param>
+    /// <param name="reviewerName">
+    /// Finds a person's name by employee id (the reviewer of a Taken entry, or since B19 the leave admin who recorded a
+    /// manual opening, adjustment or reversal); returns null when not found.
+    /// </param>
     /// <param name="viewerIsEmployee">True when the person looking is the employee ("you"), false otherwise ("the employee").</param>
     public static LeaveLedgerLineText Describe(
         LeaveLedgerEntry entry,
@@ -53,6 +56,11 @@ public static class LeaveLedgerDescriber
                 LeaveLedgerEntryType.CarryForward => new(
                     nameof(LeaveLedgerEntryType.CarryForward), "Carried forward", CarryForward(inputs, unit), null),
                 LeaveLedgerEntryType.Forfeit => Forfeit(entry, inputs, unit),
+                LeaveLedgerEntryType.ManualOpening => new(
+                    nameof(LeaveLedgerEntryType.ManualOpening), "Opening balance (added)", ManualOpening(inputs, reviewerName), null, entry.Reason),
+                LeaveLedgerEntryType.Adjustment => new(
+                    nameof(LeaveLedgerEntryType.Adjustment), "Adjusted", Adjustment(entry, inputs, reviewerName), null, entry.Reason),
+                LeaveLedgerEntryType.Reversal => Reversal(entry, inputs, unit, reviewerName),
                 _ => new(UnknownType, UnknownType, "Balance changed.", null),
             };
         }
@@ -70,6 +78,144 @@ public static class LeaveLedgerDescriber
 
         using var inputs = ReadInputs(entry.InputsJson);
         return inputs is not null && TryInt(inputs.RootElement, "reviewerEmployeeId", out var id) ? id : null;
+    }
+
+    /// <summary>
+    /// The employee whose name the line needs: the reviewer of a Taken entry, or (B19) the leave admin who recorded a
+    /// manual opening, adjustment or reversal. Null when there is none or it cannot be read.
+    /// </summary>
+    public static int? PersonEmployeeId(LeaveLedgerEntry entry)
+    {
+        if (entry.EntryType == LeaveLedgerEntryType.Taken)
+            return ReviewerEmployeeId(entry);
+
+        if (entry.EntryType is not (LeaveLedgerEntryType.ManualOpening or LeaveLedgerEntryType.Adjustment or LeaveLedgerEntryType.Reversal))
+            return null;
+
+        using var inputs = ReadInputs(entry.InputsJson);
+        return inputs is not null && TryInt(inputs.RootElement, "recordedByEmployeeId", out var id) ? id : null;
+    }
+
+    /// <summary>
+    /// B19: the line of an entry that has been reversed gets "Reversed on {date}." as its note, after any note it
+    /// already has (the partial-refund note).
+    /// </summary>
+    public static LeaveLedgerLineText WithReversedNote(LeaveLedgerLineText text, DateTime reversedOnUtc)
+    {
+        var reversed = $"Reversed on {LeaveAmountText.Date(reversedOnUtc.Date)}.";
+        var note = string.IsNullOrWhiteSpace(text.Note) ? reversed : $"{text.Note} {reversed}";
+        return text with { Note = note };
+    }
+
+    /// <summary>" by Priya Shah", or " by a leave administrator" when the name is not known.</summary>
+    private static string By(JsonDocument inputs, Func<int, string?> personName)
+    {
+        var name = TryInt(inputs.RootElement, "recordedByEmployeeId", out var id) ? personName(id) : null;
+        return string.IsNullOrWhiteSpace(name) ? " by a leave administrator" : $" by {name.Trim()}";
+    }
+
+    private static string ManualOpening(JsonDocument? inputs, Func<int, string?> personName)
+        => inputs is null ? "Opening balance added." : $"Opening balance added{By(inputs, personName)}.";
+
+    private static string Adjustment(LeaveLedgerEntry entry, JsonDocument? inputs, Func<int, string?> personName)
+    {
+        if (inputs is null)
+            return "Balance changed by a leave administrator.";
+
+        var what = entry.Amount < 0 ? "Balance reduced" : "Balance increased";
+        return $"{what}{By(inputs, personName)}.";
+    }
+
+    private static LeaveLedgerLineText Reversal(
+        LeaveLedgerEntry entry,
+        JsonDocument? inputs,
+        LeaveUnit unit,
+        Func<int, string?> personName)
+    {
+        const string type = nameof(LeaveLedgerEntryType.Reversal);
+        var fallback = new LeaveLedgerLineText(type, "Reversed", "Reverses an earlier change.", null, entry.Reason);
+        if (inputs is null)
+            return fallback;
+
+        var root = inputs.RootElement;
+        var by = By(inputs, personName);
+        var reversedType = TryString(root, "reversedEntryType");
+        const string runVoided = "Reversed (run voided)";
+        const string resetVoided = "Reversed (reset voided)";
+        const string becauseReset = "because that year reset was voided";
+
+        switch (reversedType)
+        {
+            case nameof(LeaveLedgerEntryType.ManualOpening) or nameof(LeaveLedgerEntryType.Adjustment):
+            {
+                if (!TryDate(root, "reversedRecordedAt", out var recordedAt) || !TryDecimal(root, "reversedAmount", out var amount))
+                    return fallback;
+
+                var what = reversedType == nameof(LeaveLedgerEntryType.ManualOpening)
+                    ? "the opening balance added"
+                    : "the adjustment made";
+                return fallback with
+                {
+                    Description = $"Reverses {what} on {LeaveAmountText.Date(recordedAt)} ({LeaveAmountText.Signed(amount, unit)}){by}.",
+                };
+            }
+
+            case nameof(LeaveLedgerEntryType.Accrual):
+            {
+                if (!TryDate(root, "periodStart", out var start) || !TryDate(root, "periodEnd", out var end))
+                    return fallback;
+
+                var period = new LeaveAccrualPeriod(start, end).Describe();
+                return fallback with
+                {
+                    EntryLabel = runVoided,
+                    Description = $"Reverses the accrual for {period} because that accrual run was voided{by}.",
+                };
+            }
+
+            case nameof(LeaveLedgerEntryType.CarryForward):
+            {
+                if (!TryDate(root, "leaveYearStart", out var yearStart))
+                    return fallback;
+
+                return fallback with
+                {
+                    EntryLabel = resetVoided,
+                    Description = $"Takes back the carry-forward into the leave year starting {LeaveAmountText.Date(yearStart)} {becauseReset}{by}.",
+                };
+            }
+
+            case nameof(LeaveLedgerEntryType.YearEndClose):
+            {
+                if (!TryDate(root, "reversedEffectiveDate", out var yearEnd))
+                    return fallback;
+
+                return fallback with
+                {
+                    EntryLabel = resetVoided,
+                    Description = $"Reopens the leave year ending {LeaveAmountText.Date(yearEnd)} {becauseReset}{by}.",
+                };
+            }
+
+            case nameof(LeaveLedgerEntryType.Forfeit):
+            {
+                if (!TryDate(root, "reversedEffectiveDate", out var yearEnd))
+                    return fallback;
+
+                var writtenOff = string.Equals(TryString(root, "forfeitReason"), LeaveLedgerWriter.ForfeitDeficitWrittenOff, StringComparison.Ordinal);
+                var what = writtenOff
+                    ? "Puts back the shortfall written off"
+                    : "Gives back the leave forfeited";
+                return fallback with
+                {
+                    EntryLabel = resetVoided,
+                    Description = $"{what} at the end of the leave year ending {LeaveAmountText.Date(yearEnd)} {becauseReset}{by}.",
+                };
+            }
+
+            default:
+                return fallback;
+        }
     }
 
     private static string Accrual(LeaveLedgerEntry entry, JsonDocument? inputs, LeaveUnit unit, bool viewerIsEmployee)

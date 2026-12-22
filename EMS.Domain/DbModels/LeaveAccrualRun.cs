@@ -47,6 +47,19 @@ public class LeaveAccrualRun
     /// </summary>
     public bool RecordsLedgerEntries { get; set; }
 
+    /// <summary>
+    /// B19: when the run was voided (every entry it wrote was reversed), or null while it is live. A voided run is
+    /// treated as if it never happened, so its period or leave year can be run again. A concurrency token, so two voids
+    /// at the same moment cannot both save.
+    /// </summary>
+    public DateTime? VoidedAtUtc { get; set; }
+
+    /// <summary>B19: User Management user id of the admin who voided the run. No foreign key (separate database).</summary>
+    public int? VoidedByUserId { get; set; }
+
+    /// <summary>B19: the written reason for the void (10 to 500 characters, trimmed).</summary>
+    public string? VoidReason { get; set; }
+
     public Organization Organization { get; set; } = null!;
     public LeaveType? LeaveType { get; set; }
 }

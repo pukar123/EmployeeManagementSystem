@@ -99,7 +99,7 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
 
         var resetStarts = await _runRepository.GetQueryable()
             .AsNoTracking()
-            .Where(x => x.OrganizationId == employee.OrganizationId && x.RunKind == LeaveAccrualRunKind.YearReset)
+            .Where(x => x.OrganizationId == employee.OrganizationId && x.RunKind == LeaveAccrualRunKind.YearReset && x.VoidedAtUtc == null)
             .Select(x => x.AsOfDate)
             .ToListAsync(cancellationToken);
 
@@ -192,6 +192,7 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
             }
 
             var reviewerNames = await ReviewerNamesAsync(newest, cancellationToken);
+            var reversedOn = await ReversedOnAsync(newest, cancellationToken);
             foreach (var entry in newest)
             {
                 var text = LeaveLedgerDescriber.Describe(
@@ -199,6 +200,8 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
                     unit,
                     id => reviewerNames.GetValueOrDefault(id),
                     viewerIsEmployee);
+                if (reversedOn.TryGetValue(entry.Id, out var reversedAt))
+                    text = LeaveLedgerDescriber.WithReversedNote(text, reversedAt);
                 shown.Add(new Item(entry.EffectiveDate.Date, entry.Amount, text));
             }
 
@@ -243,6 +246,7 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
                 RunningTotal = running,
                 RunningTotalText = LeaveAmountText.Total(running, unit),
                 Note = item.Text.Note,
+                Reason = item.Text.Reason,
             });
         }
 
@@ -289,13 +293,41 @@ public sealed class LeaveBalanceExplanationService : ILeaveBalanceExplanationSer
     private IQueryable<LeaveLedgerEntry> EntriesOf(int balanceId)
         => _ledgerRepository.GetQueryable().AsNoTracking().Where(x => x.LeaveBalanceId == balanceId);
 
-    /// <summary>Reviewer names for the Taken entries, by employee id (names only ever reach the response).</summary>
+    /// <summary>
+    /// B19: when each shown entry was reversed (the reversal's recorded time), by the reversed entry's id, in one query.
+    /// </summary>
+    private async Task<Dictionary<long, DateTime>> ReversedOnAsync(
+        IReadOnlyList<LeaveLedgerEntry> entries,
+        CancellationToken cancellationToken)
+    {
+        var ids = entries
+            .Where(x => x.EntryType != LeaveLedgerEntryType.Reversal)
+            .Select(x => x.Id)
+            .ToList();
+        if (ids.Count == 0)
+            return new Dictionary<long, DateTime>();
+
+        var rows = await _ledgerRepository.GetQueryable()
+            .AsNoTracking()
+            .Where(x => x.ReversesEntryId != null && ids.Contains(x.ReversesEntryId.Value))
+            .Select(x => new { ReversesEntryId = x.ReversesEntryId!.Value, x.RecordedAtUtc })
+            .ToListAsync(cancellationToken);
+
+        return rows
+            .GroupBy(x => x.ReversesEntryId)
+            .ToDictionary(g => g.Key, g => g.Min(x => x.RecordedAtUtc));
+    }
+
+    /// <summary>
+    /// Names for the Taken entries' reviewers and (B19) the leave admins who recorded manual openings, adjustments and
+    /// reversals, by employee id (names only ever reach the response).
+    /// </summary>
     private async Task<Dictionary<int, string>> ReviewerNamesAsync(
         IReadOnlyList<LeaveLedgerEntry> entries,
         CancellationToken cancellationToken)
     {
         var ids = entries
-            .Select(LeaveLedgerDescriber.ReviewerEmployeeId)
+            .Select(LeaveLedgerDescriber.PersonEmployeeId)
             .Where(x => x.HasValue)
             .Select(x => x!.Value)
             .Distinct()

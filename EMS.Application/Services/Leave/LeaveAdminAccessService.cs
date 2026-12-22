@@ -40,6 +40,9 @@ public sealed class LeaveAdminAccessService : ILeaveAdminAccessService
         return _isLeaveAdmin.Value;
     }
 
+    public Task<bool> IsAdminAsync(CancellationToken cancellationToken = default)
+        => Task.FromResult(IsAdmin(_identityContext.GetCurrent().RoleKeys));
+
     private async Task<bool> ResolveAsync(CancellationToken cancellationToken)
     {
         var roleKeys = _identityContext.GetCurrent().RoleKeys.ToList();

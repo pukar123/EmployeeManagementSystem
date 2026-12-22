@@ -10,8 +10,8 @@ public class LeaveBalanceExplanationLineResponseModel
     public string DateText { get; set; } = string.Empty;
 
     /// <summary>
-    /// The entry type's name (Opening, Accrual, Taken, Refund, YearEndClose, CarryForward, Forfeit, or the synthetic
-    /// NotYetItemised). A type EMS does not know yet is sent as "Change".
+    /// The entry type's name (Opening, Accrual, Taken, Refund, YearEndClose, CarryForward, Forfeit, ManualOpening,
+    /// Adjustment, Reversal, or the synthetic NotYetItemised). A type EMS does not know is sent as "Change".
     /// </summary>
     public string EntryType { get; set; } = string.Empty;
 
@@ -32,6 +32,9 @@ public class LeaveBalanceExplanationLineResponseModel
     /// <summary>For example "76.00 hours".</summary>
     public string RunningTotalText { get; set; } = string.Empty;
 
-    /// <summary>A note meant for people (only the partial-refund note), otherwise null.</summary>
+    /// <summary>A note meant for people (the partial-refund note, or B19's "Reversed on …"), otherwise null.</summary>
     public string? Note { get; set; }
+
+    /// <summary>B19: the reason a leave admin gave (manual openings, adjustments and reversals), otherwise null.</summary>
+    public string? Reason { get; set; }
 }
