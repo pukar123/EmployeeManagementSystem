@@ -44,6 +44,7 @@ import { EmployeeOnboardingProgress } from "./EmployeeOnboardingProgress";
 import { useEmployeePortalEligibility } from "@/features/employee-portal/hooks";
 import { EmployeeLeaveBalancesPanel } from "@/features/leave/components/EmployeeLeaveBalancesPanel";
 import { canSeeEmployeeLeaveTab } from "@/features/leave/utils/balanceDisplay";
+import { canAdjustEmployeeLeave } from "@/features/leave/utils/adjustmentForm";
 
 type ProfileTab = "overview" | "employment" | "history" | "access" | "documents" | "leave";
 
@@ -130,6 +131,12 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
     isLeaveAdmin: eligibilityQuery.data?.canManageOtherEmployeesLeave ?? false,
     profileEmployeeId: employeeId,
     profileManagerId: profile?.managerId,
+  });
+  // B19: leave admins may adjust other people's leave, never their own.
+  const canAdjustLeave = canAdjustEmployeeLeave({
+    isLeaveAdmin: eligibilityQuery.data?.canManageOtherEmployeesLeave ?? false,
+    viewerEmployeeId: eligibilityQuery.data?.linkedEmployeeId,
+    profileEmployeeId: employeeId,
   });
   const visibleTabs = tabs.filter((tab) => tab.id !== "leave" || showLeaveTab);
   const employeeForForm = profile ? profileToEmployee(profile) : null;
@@ -547,7 +554,13 @@ export function EmployeeProfilePage({ employeeId }: EmployeeProfilePageProps) {
         />
       ) : null}
 
-      {activeTab === "leave" && showLeaveTab ? <EmployeeLeaveBalancesPanel employeeId={employeeId} /> : null}
+      {activeTab === "leave" && showLeaveTab ? (
+        <EmployeeLeaveBalancesPanel
+          employeeId={employeeId}
+          canAdjust={canAdjustLeave}
+          organizationId={profile?.organizationId ?? null}
+        />
+      ) : null}
 
       <Modal open={editOpen} title="Edit employee profile" onClose={() => setEditOpen(false)} className="max-w-3xl">
         {employeeForForm ? (

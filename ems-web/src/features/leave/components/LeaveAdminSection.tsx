@@ -7,6 +7,7 @@ import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { Button } from "@/shared/components/Button";
 import { useLeaveAdminSummary, useLeaveMutations, useLeaveTypes } from "../hooks";
+import { LeaveRunsPanel } from "./LeaveRunsPanel";
 
 function todayIso(): string {
   return new Date().toISOString().slice(0, 10);
@@ -129,6 +130,8 @@ export function LeaveAdminSection() {
           Leave summary could not be loaded: {summaryError}
         </div>
       ) : null}
+
+      <LeaveRunsPanel organizationId={organizationId} />
 
       <div className="rounded-xl border border-border bg-card p-4 dark:bg-card">
         <h2 className="text-lg font-medium">Configured leave types</h2>

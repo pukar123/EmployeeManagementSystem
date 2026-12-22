@@ -135,6 +135,16 @@ describe("source check (B18 F7)", () => {
       expect(source).not.toMatch(/#\{/);
     }
   });
+
+  it("the B19 Adjust and Void dialogs, the adjustments list and the runs panel render no raw ids", () => {
+    for (const file of ["AdjustBalanceDialog.tsx", "VoidRunDialog.tsx", "LeaveRunsPanel.tsx", "EmployeeLeaveBalancesPanel.tsx"]) {
+      const source = readFileSync(path.resolve(__dirname, "../components", file), "utf8");
+      // An id may be wired into props, keys and calls, but never rendered as text between JSX tags.
+      expect(source).not.toMatch(/>[^<>{}]*\{\s*[a-zA-Z.?]*(entryId|runId|leaveTypeId|employeeId|\.id)\s*\}/);
+      expect(source).not.toMatch(/#\{/);
+      expect(source).not.toMatch(/\bId \{/);
+    }
+  });
 });
 
 describe("explanationTotalLabels (B18 round 2, Tester minor)", () => {

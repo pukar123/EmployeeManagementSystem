@@ -219,6 +219,8 @@ export type LeaveBalanceExplanationLine = {
   runningTotal: number;
   runningTotalText: string;
   note?: string | null;
+  /** B19: the reason a leave administrator gave (manual openings, adjustments and reversals), otherwise null. */
+  reason?: string | null;
 };
 
 /** B18: "Why is my balance this number?". Holds no ids. */
@@ -245,4 +247,114 @@ export type LeaveBalanceExplanation = {
 export type LeaveBalanceExplanationTarget = {
   employeeId: number | null;
   leaveTypeId: number;
+};
+
+/** B19: a manual opening or an adjustment. `amount` is signed (+ adds, - removes); the unit is the leave type's. */
+export type CreateLeaveBalanceAdjustmentPayload = {
+  amount: number;
+  /** yyyy-MM-dd */
+  effectiveDate: string;
+  reason: string;
+  allowNegativeBalance: boolean;
+};
+
+/** B19: reverse a manual opening or adjustment. */
+export type ReverseLeaveLedgerEntryPayload = {
+  reason: string;
+  allowNegativeBalance: boolean;
+};
+
+/** B19: void an accrual run or year reset. */
+export type VoidLeaveRunPayload = {
+  reason: string;
+  allowNegativeBalance: boolean;
+};
+
+/** B19: one manual change in the "Changes made by leave administrators" list. `entryId` is for the reverse call only. */
+export type LeaveBalanceAdjustmentItem = {
+  entryId: number;
+  kind: "ManualOpening" | "Adjustment" | "Reversal" | string;
+  label: string;
+  date: string;
+  dateText: string;
+  amount: number;
+  amountText: string;
+  reason?: string | null;
+  recordedByName?: string | null;
+  recordedAtText: string;
+  isReversed: boolean;
+  reversedOnText?: string | null;
+  canReverse: boolean;
+  cannotReverseReason?: string | null;
+};
+
+/** B19: what the Adjust dialog needs for one employee and leave type. */
+export type LeaveBalanceAdjustments = {
+  employeeName: string;
+  leaveTypeName: string;
+  unitLabel: string;
+  hasBalance: boolean;
+  currentBalance: number;
+  currentBalanceText: string;
+  leaveYearLabel: string;
+  earliestDate: string;
+  latestDate: string;
+  maxAmount: number;
+  canAddOpening: boolean;
+  cannotAddOpeningReason?: string | null;
+  canChange: boolean;
+  cannotChangeReason?: string | null;
+  items: LeaveBalanceAdjustmentItem[];
+};
+
+/** B19: the result of a manual opening, adjustment or reversal. */
+export type LeaveBalanceChangeResult = {
+  message: string;
+  balanceBefore: number;
+  balanceBeforeText: string;
+  balanceAfter: number;
+  balanceAfterText: string;
+};
+
+/** B19: one accrual run or year reset in the runs list. `runId` is for the preview and void calls only. */
+export type LeaveRunListItem = {
+  runId: number;
+  kind: "Accrual" | "YearReset" | string;
+  title: string;
+  completedAtText: string;
+  entriesCount: number;
+  balancesAffected: number;
+  status: "Live" | "Voided" | "BeforeLedger" | string;
+  voidedAtText?: string | null;
+  voidReason?: string | null;
+  canVoid: boolean;
+  cannotVoidReason?: string | null;
+};
+
+/** B19: a balance a void would take below zero, by name. */
+export type LeaveRunVoidNegativeExample = {
+  employeeName: string;
+  employeeNumber: string;
+  leaveTypeName: string;
+  balanceAfterText: string;
+};
+
+/** B19: what voiding a run would do (reading it writes nothing). */
+export type LeaveRunVoidPreview = {
+  title: string;
+  canVoid: boolean;
+  blockedReason?: string | null;
+  entriesToReverse: number;
+  balancesAffected: number;
+  employeesAffected: number;
+  balancesGoingNegative: number;
+  negativeExamples: LeaveRunVoidNegativeExample[];
+  summaryText: string;
+};
+
+/** B19: the result of voiding a run. */
+export type LeaveRunVoidResult = {
+  message: string;
+  entriesReversed: number;
+  balancesUpdated: number;
 };
