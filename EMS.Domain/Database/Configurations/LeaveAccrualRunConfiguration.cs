@@ -63,6 +63,7 @@ public sealed class LeaveAccrualRunConfiguration : IEntityTypeConfiguration<Leav
         // B19: the void's UPDATE is "... WHERE Id = @id AND VoidedAtUtc IS NULL", so a second void at the same moment fails.
         builder.Property(x => x.VoidedAtUtc).IsConcurrencyToken();
         builder.Property(x => x.VoidReason).HasMaxLength(VoidReasonMaxLength);
+        builder.Property(x => x.RowVersion).IsRowVersion();
 
         builder.HasOne(x => x.Organization)
             .WithMany()

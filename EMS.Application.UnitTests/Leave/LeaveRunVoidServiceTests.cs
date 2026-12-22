@@ -286,7 +286,7 @@ public class LeaveRunVoidServiceTests
             Assert.That(new[] { e1, e2, e3 }.All(x => x.BalanceAsOfUtc == Utc(2026, 12, 31)), Is.True, "A6");
             Assert.That(new[] { e1, e2, e3 }.All(x => !LeaveLedgerWriter.LooksDoubledFromOldReset(x)), Is.True);
             Assert.That(Fields(untouched), Is.EqualTo((0m, 0m, 0m, 0m, 0m)));
-            Assert.That(_updated, Does.Not.Contain(untouched), "a balance with no entries is left alone");
+            Assert.That(_updated, Does.Contain(untouched), "review C1: every other balance of the organisation is in the save too, values unchanged");
             Assert.That(_ledger.Entries.Count(x => x.EntryType == LeaveLedgerEntryType.Reversal), Is.EqualTo(7));
             Assert.That(result.Message, Is.EqualTo("Year reset voided. You can now run the year reset for the leave year starting 1 January 2027 again."));
             Assert.That(reset.VoidedAtUtc, Is.EqualTo(_now));
@@ -304,6 +304,88 @@ public class LeaveRunVoidServiceTests
                 Is.True);
             AssertLedgerMatchesEveryBalance();
         });
+    }
+
+    // ---------- Round 2: worked examples 5 and 6 to the end (the re-run) ----------
+
+    [Test]
+    public async Task Example5_VoidThenReRunAt2_92_Gives19_72_Minus24_08_And12_92()
+    {
+        var run = Example5();
+        await CreateSut().VoidAsync(run.Id, Void(VoidReason, allowNegative: true));
+
+        await AccrualService(cap: null).RunAccrualAsync(new RunLeaveAccrualRequestModel { OrganizationId = OrganizationId, AsOfUtc = Utc(2026, 10, 31) });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_balances.Select(LeaveBalanceMath.Available), Is.EqualTo(new[] { 19.72m, -24.08m, 12.92m }));
+            Assert.That(_runs.Count(x => x.VoidedAtUtc is null && x.RunKind == LeaveAccrualRunKind.Accrual), Is.EqualTo(1), "one new live run");
+            AssertLedgerMatchesEveryBalance();
+        });
+    }
+
+    [Test]
+    public async Task Example6_VoidThenResetAgainWithCap76_Gives50_0_And76()
+    {
+        var reset = Example6(out var e1, out var e2, out var e3, out _);
+        await CreateSut().VoidAsync(reset.Id, Void(VoidReason, allowNegative: true));
+
+        var result = await AccrualService(cap: 76m).RunLeaveYearResetAsync(new RunLeaveYearResetRequestModel
+        {
+            OrganizationId = OrganizationId,
+            LeaveYearStartDateUtc = Utc(2027, 1, 1),
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.AlreadyReset, Is.False);
+            Assert.That(new[] { e1, e2, e3 }.Select(LeaveBalanceMath.Available), Is.EqualTo(new[] { 50m, 0m, 76m }));
+            AssertLedgerMatchesEveryBalance();
+        });
+    }
+
+    private LeaveAccrualService AccrualService(decimal? cap)
+    {
+        var rules = new List<LeavePolicyRule>
+        {
+            new()
+            {
+                Id = 9,
+                OrganizationId = OrganizationId,
+                LeaveTypeId = AnnualLeave,
+                LeaveType = _leaveTypes[0],
+                AccrualRatePerPeriod = 2.92m,
+                AccrualFrequency = AccrualFrequency.Monthly,
+                EnableProration = false,
+                MaximumCarryForward = cap,
+                IsActive = true,
+                EffectiveFromDateUtc = Utc(2026, 1, 1),
+            },
+        };
+        var policies = new Mock<ILeavePolicyRuleRepository>();
+        policies.Setup(x => x.GetQueryable()).Returns(() => rules.BuildMock());
+        var runs = new Mock<IBaseRepository<LeaveAccrualRun>>();
+        runs.Setup(x => x.GetQueryable()).Returns(() => _runs.BuildMock());
+        runs.Setup(x => x.AddAsync(It.IsAny<LeaveAccrualRun>(), It.IsAny<CancellationToken>()))
+            .Callback<LeaveAccrualRun, CancellationToken>((r, _) =>
+            {
+                r.Id = 500 + _runs.Count;
+                _runs.Add(r);
+            })
+            .Returns(Task.CompletedTask);
+        var employees = new Mock<IBaseRepository<Employee>>();
+        employees.Setup(x => x.GetQueryable()).Returns(() => _employees.Where(x => x.Id != AdminEmployeeId).ToList().BuildMock());
+        var history = new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>();
+        history.Setup(x => x.GetQueryable()).Returns(() => new List<EmployeeEmploymentStatusHistory>().BuildMock());
+        return new LeaveAccrualService(
+            policies.Object,
+            _balanceRepository.Object,
+            employees.Object,
+            runs.Object,
+            _ledger,
+            history.Object,
+            Mock.Of<IIdentityContext>(x => x.GetCurrent() == new UserIdentitySnapshot { UserId = UserId }),
+            new FixedTimeProvider(_now));
     }
 
     // ---------- V6: reset void blocked by anything later ----------

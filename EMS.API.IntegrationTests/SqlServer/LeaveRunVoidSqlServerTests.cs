@@ -36,6 +36,9 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
     private int _clashBalanceId;
     private SeededOrganization _raceOrg = null!;
     private int _raceBalanceId;
+    private SeededOrganization _emptyRunOrg = null!;
+    private SeededOrganization _catchUpOrg = null!;
+    private int _catchUpLeaveTypeId;
     private SeededOrganization _rerunOrg = null!;
     private int _rerunLeaveTypeId;
     private SeededOrganization _resetOrg = null!;
@@ -62,6 +65,8 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
         (_clashOrg, _, _clashBalanceId) = await AccrualOrgAsync("B19 Void Clash Org", "VC");
         (_raceOrg, _, _raceBalanceId) = await AccrualOrgAsync("B19 Void Race Org", "VR");
         (_rerunOrg, _rerunLeaveTypeId, _) = await AccrualOrgAsync("B19 Void Rerun Org", "VN");
+        (_catchUpOrg, _catchUpLeaveTypeId, _) = await AccrualOrgAsync("B19 Void Catch-up Org", "VK");
+        _emptyRunOrg = await Seed.AddOrganizationAsync("B19 Empty Run Org");
 
         _resetOrg = await Seed.AddOrganizationAsync("B19 Reset Void Org");
         var resetLeaveType = await Seed.AddLeaveTypeAsync(_resetOrg, "B19 Reset Void Leave");
@@ -114,7 +119,9 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
     public async Task S9_TwoVoidsOfTheSameRunAtOnce_OneIs409_AndExactlyOneSetOfReversalsIsSaved()
     {
         var runId = await AccrueAsync(_raceOrg);
-        Barrier.Arm(_raceBalanceId, parties: 2);
+        // Round 2: held on the run itself, so the second void is refused by the run's own check (row version and
+        // VoidedAtUtc), whichever balance it reaches.
+        Barrier.ArmRun(runId, parties: 2);
 
         var results = await Task.WhenAll(
             SendAsync(TestUsers.Admin, HttpMethod.Post, VoidPath(runId), VoidBody()),
@@ -129,6 +136,79 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
             Assert.That(reversals, Is.EqualTo(2), "one set of reversals (AC 63)");
         });
         await LedgerAssert.MatchesBalancesAsync(Factory, _raceOrg.Id);
+        await AssertReversalsMatchAsync();
+    }
+
+    [Test]
+    public async Task S9b_TwoVoidsOfARunWithNoEntriesAtOnce_TheRunsOwnCheckMakesOneA409()
+    {
+        // No entries, so no balance is in either save: only the run's row version and VoidedAtUtc can refuse one.
+        var leaveTypeId = await Seed.AddLeaveTypeAsync(_emptyRunOrg, "B19 Empty Run Leave");
+        var run = new LeaveAccrualRun
+        {
+            OrganizationId = _emptyRunOrg.Id,
+            LeaveTypeId = leaveTypeId,
+            RunKind = LeaveAccrualRunKind.Accrual,
+            AccrualFrequency = AccrualFrequency.Monthly,
+            PeriodStartDate = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc),
+            PeriodEndDate = new DateTime(2026, 11, 30, 0, 0, 0, DateTimeKind.Utc),
+            AsOfDate = AsOf,
+            CompletedAtUtc = DateTime.UtcNow,
+            RecordsLedgerEntries = true,
+        };
+        await Factory.ChangeDatabaseAsync(db =>
+        {
+            db.LeaveAccrualRuns.Add(run);
+            return Task.CompletedTask;
+        });
+        var runId = run.Id;
+        Barrier.ArmRun(runId, parties: 2);
+
+        var results = await Task.WhenAll(
+            SendAsync(TestUsers.Admin, HttpMethod.Post, VoidPath(runId), VoidBody()),
+            SendAsync(TestUsers.Admin, HttpMethod.Post, VoidPath(runId), VoidBody()));
+
+        var voidedAudits = await Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.CountAsync(x =>
+            x.EntityName == nameof(LeaveAccrualRun) && x.Action == "Modified" && x.EntityKey == "{\"Id\":" + runId + "}"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Barrier.Arrived, Is.EqualTo(2), "both voids had read the run before either saved");
+            Assert.That(results.Select(r => r.Status).OrderBy(s => (int)s), Is.EqualTo(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }),
+                string.Join(" | ", results.Select(r => $"{(int)r.Status}: {r.Body}")));
+            Assert.That(voidedAudits, Is.EqualTo(1), "only one void saved");
+        });
+    }
+
+    [Test]
+    public async Task S14_AVoidAndACatchUpIntoTheSameRunAtOnce_OneIs409_AndNoAccrualOutlivesItsVoidedRun()
+    {
+        // Review C1: the catch-up is for an employee whose balance the void never loads.
+        var runId = await AccrueAsync(_catchUpOrg);
+        var newcomer = await Seed.AddEmployeeAsync(_catchUpOrg, "VKX");
+        var newcomerBalanceId = await Seed.AddLeaveBalanceAsync(newcomer, _catchUpOrg, _catchUpLeaveTypeId, 0m);
+        Barrier.ArmRun(runId, parties: 2);
+
+        var results = await Task.WhenAll(
+            SendAsync(TestUsers.Admin, HttpMethod.Post, "/api/LeaveOperations/accrual/run", new RunLeaveAccrualRequestModel
+            {
+                OrganizationId = _catchUpOrg.Id,
+                AsOfUtc = AsOf,
+            }),
+            SendAsync(TestUsers.Admin, HttpMethod.Post, VoidPath(runId), VoidBody()));
+
+        var run = await RunAsync(runId);
+        var newcomerEntries = await Factory.QueryDatabaseAsync(db => db.LeaveLedgerEntries.CountAsync(x =>
+            x.LeaveBalanceId == newcomerBalanceId && x.EntryType == LeaveLedgerEntryType.Accrual));
+        Assert.Multiple(() =>
+        {
+            Assert.That(Barrier.Arrived, Is.EqualTo(2), "the catch-up and the void both touch the run");
+            Assert.That(results.Select(r => r.Status).OrderBy(s => (int)s), Is.EqualTo(new[] { HttpStatusCode.OK, HttpStatusCode.Conflict }),
+                string.Join(" | ", results.Select(r => $"{(int)r.Status}: {r.Body}")));
+            Assert.That(run.VoidedAtUtc is null ? newcomerEntries == 1 : newcomerEntries == 0, Is.True,
+                $"either the catch-up saved and the run is live, or the void saved and there is no catch-up (voided: {run.VoidedAtUtc is not null}, entries: {newcomerEntries})");
+        });
+        await AssertNoLiveAccrualOnAVoidedRunAsync();
+        await LedgerAssert.MatchesBalancesAsync(Factory, _catchUpOrg.Id);
         await AssertReversalsMatchAsync();
     }
 
@@ -239,7 +319,7 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
                 "(OBJECT_ID(N'[org].[LeaveLedgerEntries]'), OBJECT_ID(N'[org].[LeaveAccrualRuns]')) ORDER BY name");
             var columnsDown = await QueryStringsAsync(connectionString,
                 "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'org' AND COLUMN_NAME IN " +
-                "('Reason', 'ReversesEntryId', 'VoidedAtUtc', 'VoidedByUserId', 'VoidReason') AND TABLE_NAME IN ('LeaveLedgerEntries', 'LeaveAccrualRuns')");
+                "('Reason', 'ReversesEntryId', 'RowVersion', 'VoidedAtUtc', 'VoidedByUserId', 'VoidReason') AND TABLE_NAME IN ('LeaveLedgerEntries', 'LeaveAccrualRuns')");
             var filtersDown = await QueryStringsAsync(connectionString,
                 "SELECT ISNULL(filter_definition, '') FROM sys.indexes WHERE object_id = OBJECT_ID(N'[org].[LeaveAccrualRuns]') AND is_unique = 1 AND is_primary_key = 0");
             var triggerDown = await QueryStringsAsync(connectionString,
@@ -391,6 +471,17 @@ public sealed class LeaveRunVoidSqlServerTests : SqlServerTestFixture
     private Task<int> ReversalCountAsync(int organizationId)
         => Factory.QueryDatabaseAsync(db => db.LeaveLedgerEntries.CountAsync(x =>
             x.OrganizationId == organizationId && x.EntryType == LeaveLedgerEntryType.Reversal));
+
+    /// <summary>Review C1: every Accrual entry of a voided run has been reversed.</summary>
+    private async Task AssertNoLiveAccrualOnAVoidedRunAsync()
+    {
+        var orphans = await QueryStringsAsync(AppConnectionString,
+            "SELECT CAST(e.[Id] AS varchar(20)) FROM [org].[LeaveLedgerEntries] e " +
+            "JOIN [org].[LeaveAccrualRuns] r ON r.[Id] = e.[LeaveAccrualRunId] " +
+            "WHERE r.[VoidedAtUtc] IS NOT NULL AND e.[EntryType] = 2 " +
+            "AND NOT EXISTS (SELECT 1 FROM [org].[LeaveLedgerEntries] x WHERE x.[ReversesEntryId] = e.[Id])");
+        Assert.That(orphans, Is.Empty, "no live accrual is left on a voided run");
+    }
 
     private async Task AssertReversalsMatchAsync()
     {

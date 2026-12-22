@@ -102,6 +102,8 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
             cannotChange = LeaveAdjustmentMessages.OwnBalance;
         else if (!agrees)
             cannotChange = LeaveAdjustmentMessages.HistoryNotComplete;
+        else if (LeaveAdjustmentRules.ClosedByEarlyReset(leaveYear.Start, today))
+            cannotChange = LeaveAdjustmentMessages.ClosedByEarlyReset(leaveYear.Start);
 
         var cannotAddOpening = cannotChange;
         if (cannotAddOpening is null && balance is null && !leaveType.IsActive)
@@ -228,7 +230,7 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
         var leaveType = await LoadLeaveTypeAsync(original.LeaveTypeId, employee.OrganizationId, cancellationToken);
         var unit = leaveType.Unit;
 
-        var leaveYear = await CurrentLeaveYearAsync(employee.OrganizationId, Today(), cancellationToken);
+        var (leaveYear, latestReset) = await LeaveYearContextAsync(employee.OrganizationId, Today(), cancellationToken);
         if (original.EffectiveDate.Date < leaveYear.Start)
             throw new BusinessRuleException(LeaveAdjustmentMessages.EntryInClosedYear);
 
@@ -263,6 +265,7 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
             balance.AdjustedAmount -= original.Amount;
         balance.UpdatedAtUtc = now;
         _balanceRepository.Update(balance);
+        TouchLatestReset(latestReset);
 
         await _ledgerRepository.AddAsync(entry, cancellationToken);
         await SaveAsync(cancellationToken);
@@ -294,7 +297,7 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
         LeaveAdjustmentRules.ValidateAmount(request.Amount, unit);
 
         var today = Today();
-        var leaveYear = await CurrentLeaveYearAsync(employee.OrganizationId, today, cancellationToken);
+        var (leaveYear, latestReset) = await LeaveYearContextAsync(employee.OrganizationId, today, cancellationToken);
 
         // Tracked: an existing balance row is part of the save, so its row version is checked.
         var balance = await _balanceRepository.GetQueryable()
@@ -367,6 +370,7 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
             await _balanceRepository.AddAsync(balance, cancellationToken);
         else
             _balanceRepository.Update(balance);
+        TouchLatestReset(latestReset);
 
         await _ledgerRepository.AddAsync(entry, cancellationToken);
         await SaveAsync(cancellationToken);
@@ -395,13 +399,30 @@ public sealed class LeaveAdjustmentService : ILeaveAdjustmentService
 
     /// <summary>The current leave year from the organisation's live (not voided) year resets (requirements §4.3).</summary>
     private async Task<LeaveAccrualPeriod> CurrentLeaveYearAsync(int organizationId, DateTime today, CancellationToken cancellationToken)
+        => (await LeaveYearContextAsync(organizationId, today, cancellationToken)).Year;
+
+    /// <summary>The current leave year and the latest live reset it relies on (null when none is recorded).</summary>
+    private async Task<(LeaveAccrualPeriod Year, LeaveAccrualRun? LatestReset)> LeaveYearContextAsync(
+        int organizationId,
+        DateTime today,
+        CancellationToken cancellationToken)
     {
-        var resetStarts = await _runRepository.GetQueryable()
+        var resets = await _runRepository.GetQueryable()
             .AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.RunKind == LeaveAccrualRunKind.YearReset && x.VoidedAtUtc == null)
-            .Select(x => x.PeriodStartDate)
             .ToListAsync(cancellationToken);
-        return LeaveAdjustmentRules.CurrentLeaveYear(resetStarts, today);
+        var latest = resets.OrderByDescending(x => x.PeriodStartDate).FirstOrDefault();
+        return (LeaveAdjustmentRules.CurrentLeaveYear(resets.Select(x => x.PeriodStartDate), today), latest);
+    }
+
+    /// <summary>
+    /// Review C1: a change that relies on the latest reset touches that run's row version, so a void of the reset
+    /// saving at the same moment makes one of the two a 409 (a new balance has no row version of its own to clash on).
+    /// </summary>
+    private void TouchLatestReset(LeaveAccrualRun? latestReset)
+    {
+        if (latestReset is not null)
+            _runRepository.Update(latestReset);
     }
 
     /// <summary>Requirements §4.7: the stored available amount (2 decimals) equals the sum of the balance's entries.</summary>

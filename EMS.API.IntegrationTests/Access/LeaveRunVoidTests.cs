@@ -111,7 +111,8 @@ public sealed class LeaveRunVoidTests : AccessTestFixture
         Assert.Multiple(() =>
         {
             var runAudit = audits
-                .Where(x => x.EntityName == nameof(LeaveAccrualRun) && x.Action == "Modified" && x.EntityKey.Contains($":{run.Id}}}", StringComparison.Ordinal))
+                .Where(x => x.EntityName == nameof(LeaveAccrualRun) && x.Action == "Modified" && x.EntityKey.Contains($":{run.Id}}}", StringComparison.Ordinal)
+                            && (x.NewValuesJson ?? string.Empty).Contains(VoidReason, StringComparison.Ordinal))
                 .ToList();
             Assert.That(runAudit, Has.Count.EqualTo(1));
             Assert.That(runAudit[0].NewValuesJson, Does.Contain("VoidedAtUtc").And.Contain("VoidedByUserId").And.Contain(VoidReason));

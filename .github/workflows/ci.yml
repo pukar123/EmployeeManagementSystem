@@ -296,9 +296,9 @@ jobs:
             failed=1
           fi
 
-          # B19: run void columns (name|type|max length|nullable), and both B12 unique indexes limited to live runs.
-          expected_void_columns=$'VoidedAtUtc|datetime2|-1|YES\nVoidedByUserId|int|-1|YES\nVoidReason|nvarchar|500|YES'
-          actual_void_columns=$(query "SELECT COLUMN_NAME, DATA_TYPE, ISNULL(CHARACTER_MAXIMUM_LENGTH, -1), IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'org' AND TABLE_NAME = 'LeaveAccrualRuns' AND COLUMN_NAME IN ('VoidedAtUtc', 'VoidedByUserId', 'VoidReason') ORDER BY COLUMN_NAME;" | tr -d '\r')
+          # B19: run void columns and the run row version (review C1) (name|type|max length|nullable), and both B12 unique indexes limited to live runs.
+          expected_void_columns=$'RowVersion|timestamp|-1|NO\nVoidedAtUtc|datetime2|-1|YES\nVoidedByUserId|int|-1|YES\nVoidReason|nvarchar|500|YES'
+          actual_void_columns=$(query "SELECT COLUMN_NAME, DATA_TYPE, ISNULL(CHARACTER_MAXIMUM_LENGTH, -1), IS_NULLABLE FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = 'org' AND TABLE_NAME = 'LeaveAccrualRuns' AND COLUMN_NAME IN ('RowVersion', 'VoidedAtUtc', 'VoidedByUserId', 'VoidReason') ORDER BY COLUMN_NAME;" | tr -d '\r')
           if [ "$actual_void_columns" = "$expected_void_columns" ]; then
             echo "::notice title=LeaveAccrualRuns void columns::${actual_void_columns//$'\n'/'%0A'}"
           else

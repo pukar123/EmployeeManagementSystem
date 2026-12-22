@@ -123,7 +123,9 @@ public sealed class LeaveLedgerService : ILeaveLedgerService
             var available = decimal.Round(LeaveBalanceMath.Available(balance), 2);
             var looksDoubled = LeaveLedgerWriter.LooksDoubledFromOldReset(balance);
             string? note = null;
-            if (looksDoubled)
+            // B19 review C2: a balance with manual entries agreed with its ledger when they were written, so it is not
+            // the old reset bug and is never held back.
+            if (looksDoubled && total?.HasManual != true)
             {
                 var flagged = Flagged(balance, available, names.GetValueOrDefault(balance.Id));
                 if (!accepted.Contains(balance.Id))
@@ -288,12 +290,13 @@ public sealed class LeaveLedgerService : ILeaveLedgerService
                 Total = g.Sum(x => x.Amount),
                 Openings = g.Sum(x => x.EntryType == LeaveLedgerEntryType.Opening ? 1 : 0),
                 Earliest = g.Min(x => x.EffectiveDate),
+                Manual = g.Sum(x => x.EntryType == LeaveLedgerEntryType.ManualOpening || x.EntryType == LeaveLedgerEntryType.Adjustment ? 1 : 0),
             })
             .ToListAsync(cancellationToken);
 
         return totals.ToDictionary(
             x => x.LeaveBalanceId,
-            x => new LedgerTotal(x.Total, x.Openings > 0, x.Earliest.Date));
+            x => new LedgerTotal(x.Total, x.Openings > 0, x.Earliest.Date, x.Manual > 0));
     }
 
     private static bool NamesIndex(Exception exception, string indexName)
@@ -318,5 +321,5 @@ public sealed class LeaveLedgerService : ILeaveLedgerService
         string EmployeeName,
         string LeaveTypeName);
 
-    private sealed record LedgerTotal(decimal Total, bool HasOpening, DateTime EarliestEffectiveDate);
+    private sealed record LedgerTotal(decimal Total, bool HasOpening, DateTime EarliestEffectiveDate, bool HasManual);
 }

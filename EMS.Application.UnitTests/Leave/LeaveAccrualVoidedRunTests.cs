@@ -25,6 +25,7 @@ public class LeaveAccrualVoidedRunTests
     private List<LeaveBalance> _balances = null!;
     private List<LeaveAccrualRun> _runs = null!;
     private FakeLeaveLedgerRepository _ledger = null!;
+    private Mock<IBaseRepository<LeaveAccrualRun>> _runRepository = null!;
 
     [SetUp]
     public void SetUp()
@@ -63,6 +64,7 @@ public class LeaveAccrualVoidedRunTests
         var employees = new Mock<IBaseRepository<Employee>>();
         employees.Setup(x => x.GetQueryable()).Returns(() => _employees.BuildMock());
         var runs = new Mock<IBaseRepository<LeaveAccrualRun>>();
+        _runRepository = runs;
         runs.Setup(x => x.GetQueryable()).Returns(() => _runs.BuildMock());
         runs.Setup(x => x.AddAsync(It.IsAny<LeaveAccrualRun>(), It.IsAny<CancellationToken>()))
             .Callback<LeaveAccrualRun, CancellationToken>((run, _) =>
@@ -173,6 +175,37 @@ public class LeaveAccrualVoidedRunTests
 
         Assert.ThrowsAsync<Pukar.Shared.BusinessRuleException>(() =>
             CreateSut().RunAccrualAsync(new RunLeaveAccrualRequestModel { OrganizationId = OrganizationId, AsOfUtc = Utc(2026, 12, 20) }));
+    }
+
+    // ---------- Round 2, review C1: saves that depend on a run touch its row version ----------
+
+    [Test]
+    public async Task C1_ACatchUpIntoARecordedRun_MarksThatRunUpdated_SoAVoidAtTheSameMomentClashes()
+    {
+        var c = AddEmployee(3, Utc(2020, 1, 1));
+        AddBalance(c.Id);
+        var october = AddVoidedOctoberRun();
+        october.VoidedAtUtc = null;
+        october.VoidReason = null;
+
+        await CreateSut().RunAccrualAsync(new RunLeaveAccrualRequestModel { OrganizationId = OrganizationId, AsOfUtc = Utc(2026, 11, 20) });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(_ledger.Entries.Count(x => x.LeaveAccrualRunId == october.Id), Is.EqualTo(1), "caught up into October");
+            _runRepository.Verify(x => x.Update(It.Is<LeaveAccrualRun>(r => r.Id == october.Id)), Times.Once);
+        });
+    }
+
+    [Test]
+    public async Task C1_AnAccrualAfterAReset_MarksTheLatestResetUpdated()
+    {
+        AddEmployee(1, Utc(2020, 1, 1));
+        AddReset(Utc(2026, 1, 1), voided: false);
+
+        await CreateSut().RunAccrualAsync(new RunLeaveAccrualRequestModel { OrganizationId = OrganizationId, AsOfUtc = Utc(2026, 12, 20) });
+
+        _runRepository.Verify(x => x.Update(It.Is<LeaveAccrualRun>(r => r.RunKind == LeaveAccrualRunKind.YearReset)), Times.Once);
     }
 
     private static DateTime Utc(int year, int month, int day) => new(year, month, day, 0, 0, 0, DateTimeKind.Utc);

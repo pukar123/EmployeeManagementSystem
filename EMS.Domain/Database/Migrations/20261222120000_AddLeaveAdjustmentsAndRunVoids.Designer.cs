@@ -1075,6 +1075,12 @@ namespace EMS.Domain.Database.Migrations
                     b.Property<bool>("RecordsLedgerEntries")
                         .HasColumnType("bit");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
                     b.Property<int>("RunKind")
                         .HasColumnType("int");
 

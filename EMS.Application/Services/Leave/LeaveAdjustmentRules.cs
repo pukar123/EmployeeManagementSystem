@@ -38,26 +38,29 @@ public static class LeaveAdjustmentRules
     }
 
     /// <summary>
-    /// The start of the current leave year: the B18 calendar's year containing today, from the organisation's live
-    /// year-reset starts (calendar years when none is recorded). When today is before the first recorded reset (a reset
-    /// run ahead of time), the first reset's start, so every earlier date is refused as closed.
+    /// The leave year changes may be dated in: the B18 calendar's year containing today, from the organisation's live
+    /// year-reset starts (calendar years when none is recorded). Review C3: when the latest live reset starts after today
+    /// (a reset run early), the year before it is already capped and closed, so the leave year is the reset's own year
+    /// and every date up to today is refused (<see cref="ValidateEffectiveDate"/> says so in words).
     /// </summary>
-    public static DateTime CurrentLeaveYearStart(IEnumerable<DateTime> liveResetStarts, DateTime today)
-    {
-        var calendar = new LeaveYearCalendar(liveResetStarts);
-        return calendar.YearContaining(today)?.Start ?? calendar.FirstResetStart!.Value;
-    }
-
-    /// <summary>The current leave year as a period (see <see cref="CurrentLeaveYearStart"/>).</summary>
     public static LeaveAccrualPeriod CurrentLeaveYear(IEnumerable<DateTime> liveResetStarts, DateTime today)
     {
-        var calendar = new LeaveYearCalendar(liveResetStarts);
-        if (calendar.YearContaining(today) is { } year)
-            return year;
+        var starts = liveResetStarts.Select(x => x.Date).ToList();
+        if (starts.Count > 0 && starts.Max() > today.Date)
+        {
+            var latest = starts.Max();
+            return new LeaveAccrualPeriod(latest, latest.AddYears(1).AddDays(-1));
+        }
 
-        var start = calendar.FirstResetStart!.Value;
-        return new LeaveAccrualPeriod(start, start.AddYears(1).AddDays(-1));
+        return new LeaveYearCalendar(starts).YearContaining(today)!.Value;
     }
+
+    /// <summary>The start of <see cref="CurrentLeaveYear"/>.</summary>
+    public static DateTime CurrentLeaveYearStart(IEnumerable<DateTime> liveResetStarts, DateTime today)
+        => CurrentLeaveYear(liveResetStarts, today).Start;
+
+    /// <summary>Review C3: true when a reset has already closed the year that today is in (it was run early).</summary>
+    public static bool ClosedByEarlyReset(DateTime leaveYearStart, DateTime today) => leaveYearStart.Date > today.Date;
 
     /// <summary>The earliest effective date allowed: the latest of the leave-year start, the history start and the start date.</summary>
     public static DateTime EarliestDate(DateTime leaveYearStart, DateTime? historyStart, DateTime dateJoined)
@@ -82,6 +85,8 @@ public static class LeaveAdjustmentRules
         DateTime dateJoined)
     {
         var date = effectiveDate.Date;
+        if (ClosedByEarlyReset(leaveYearStart, today))
+            throw new BusinessRuleException(LeaveAdjustmentMessages.ClosedByEarlyReset(leaveYearStart.Date));
         if (date > today.Date)
             throw new BusinessRuleException(LeaveAdjustmentMessages.DateInFuture);
         if (date < leaveYearStart.Date)

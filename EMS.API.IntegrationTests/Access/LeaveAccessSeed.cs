@@ -11,7 +11,7 @@ namespace EMS.API.IntegrationTests.Access;
 /// O1, M1, E1 or E2. Ids are fixed in a range the other seeds do not use, so cases can name them.
 /// <list type="bullet">
 /// <item>Role permissions: <c>LEAVEUSER</c> gets the <c>leave</c> menu, <c>LEAVEOFFICER</c> only <c>leave.admin</c>,
-/// <c>LEAVESETTINGSONLY</c> only <c>leave.admin.settings</c>. Menu ids are looked up by key.</item>
+/// <c>LEAVESETTINGSONLY</c> only <c>leave.admin.settings</c>, <c>LEAVEOVERVIEWONLY</c> only <c>leave.admin.overview</c> (B19). Menu ids are looked up by key.</item>
 /// <item>LT1, an active leave type in O1, and a balance of 100 days on it for M1, E1 and E2.</item>
 /// <item>Pending requests on separate single days, one per case that changes a request (see the constants).</item>
 /// <item>Attachments with a small real file each, written under the factory's private root
@@ -24,6 +24,9 @@ public static class LeaveAccessSeed
     public const string LeaveUserRole = "LeaveUser";
     public const string LeaveOfficerRole = "LeaveOfficer";
     public const string LeaveSettingsOnlyRole = "LeaveSettingsOnly";
+
+    /// <summary>B19 round 2: a role with only the <c>leave.admin.overview</c> child menu (not a leave admin).</summary>
+    public const string LeaveOverviewOnlyRole = "LeaveOverviewOnly";
 
     public const int LeaveTypeId = 9601; // LT1
 
@@ -76,6 +79,7 @@ public static class LeaveAccessSeed
         await GrantMenuAsync(db, LeaveUserRole, "leave");
         await GrantMenuAsync(db, LeaveOfficerRole, "leave.admin");
         await GrantMenuAsync(db, LeaveSettingsOnlyRole, "leave.admin.settings");
+        await GrantMenuAsync(db, LeaveOverviewOnlyRole, "leave.admin.overview");
 
         db.LeaveTypes.Add(new LeaveType
         {

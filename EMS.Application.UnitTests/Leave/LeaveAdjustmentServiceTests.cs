@@ -879,36 +879,177 @@ public class LeaveAdjustmentServiceTests
         });
     }
 
+    // ---------- Round 2, review C2: a manual opening equal to the carry never blocks the reset ----------
+
     [Test]
-    public void U13_AManualOpening_DoesNotCountAsReviewed_ForTheYearReset()
+    public async Task C2_AManualOpeningEqualToTheCarry_DoesNotBlockTheYearReset()
     {
-        // The old reset bug's fingerprint (Opening == CarryForward > 0), with only a manual opening entry.
+        // Opening 15 (manual) = CarryForward 15: the old reset bug's fingerprint, but explained by entries.
+        var balance = AddBalance(accrued: 0m, used: 0m);
+        balance.CarryForwardAmount = 15m;
+        AddEntry(LeaveLedgerEntryType.CarryForward, 15m, Utc(2026, 1, 1));
+        await CreateSut().AddOpeningAsync(E1, AnnualLeave, Request(15m, Utc(2026, 12, 1)));
+        Assert.That(LeaveLedgerWriter.LooksDoubledFromOldReset(balance), Is.True, "the fingerprint is there");
+
+        var result = await AccrualService().RunLeaveYearResetAsync(new RunLeaveYearResetRequestModel
+        {
+            OrganizationId = OrganizationId,
+            LeaveYearStartDateUtc = Utc(2027, 1, 1),
+        });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.AlreadyReset, Is.False);
+            Assert.That(result.BalancesReset, Is.EqualTo(1), "the reset ran");
+        });
+    }
+
+    [Test]
+    public void C2_TheOldFingerprintWithNoManualEntry_StillBlocksTheYearReset()
+    {
         var balance = AddBalance(accrued: 0m, used: 0m);
         balance.OpeningBalance = 5m;
         balance.CarryForwardAmount = 5m;
-        AddEntry(LeaveLedgerEntryType.ManualOpening, 10m, Utc(2026, 12, 1), reason: GoodReason);
 
-        var policies = new Mock<ILeavePolicyRuleRepository>();
-        policies.Setup(x => x.GetQueryable()).Returns(() => new List<LeavePolicyRule>().BuildMock());
-        var runs = new Mock<IBaseRepository<LeaveAccrualRun>>();
-        runs.Setup(x => x.GetQueryable()).Returns(() => _runs.BuildMock());
-        var accrual = new LeaveAccrualService(
-            policies.Object,
-            _balanceRepository.Object,
-            new Mock<IBaseRepository<Employee>>().Object,
-            runs.Object,
-            _ledger,
-            new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>().Object,
-            Mock.Of<IIdentityContext>(x => x.GetCurrent() == new UserIdentitySnapshot { UserId = UserId }),
-            new FixedTimeProvider(Today));
-
-        var ex = Assert.ThrowsAsync<BusinessRuleException>(() => accrual.RunLeaveYearResetAsync(new RunLeaveYearResetRequestModel
+        var ex = Assert.ThrowsAsync<BusinessRuleException>(() => AccrualService().RunLeaveYearResetAsync(new RunLeaveYearResetRequestModel
         {
             OrganizationId = OrganizationId,
             LeaveYearStartDateUtc = Utc(2027, 1, 1),
         }));
 
         Assert.That(ex!.Message, Does.StartWith("The leave-year reset was not run: 1 leave balance(s) still look doubled"));
+    }
+
+    [Test]
+    public async Task C2_TheBackfill_DoesNotHoldBackABalanceWithAManualOpening()
+    {
+        var balance = AddBalance(accrued: 0m, used: 0m);
+        balance.CarryForwardAmount = 15m;
+        balance.Employee = _employees[1];
+        balance.LeaveType = _leaveTypes[0];
+        AddEntry(LeaveLedgerEntryType.CarryForward, 15m, Utc(2026, 1, 1));
+        await CreateSut().AddOpeningAsync(E1, AnnualLeave, Request(15m, Utc(2026, 12, 1)));
+
+        var backfill = new LeaveLedgerService(
+            _balanceRepository.Object,
+            _ledger,
+            Mock.Of<IIdentityContext>(x => x.GetCurrent() == new UserIdentitySnapshot { UserId = UserId }),
+            new FixedTimeProvider(Today));
+        var result = await backfill.BackfillAsync(new LeaveLedgerBackfillRequestModel { DryRun = true });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.FlaggedSkipped, Is.Empty, "never a flag only the backfill could clear");
+            Assert.That(result.NotNeeded, Is.EqualTo(1));
+        });
+    }
+
+    // ---------- Round 2, review C3: a reset run early closes the year before it ----------
+
+    [Test]
+    public async Task C3_AfterAnEarlyReset_ChangesDatedInTheClosedYear_AreRefused()
+    {
+        var balance = AgreeingBalance(accrued: 80m, used: 4m);
+        var old = AddEntry(LeaveLedgerEntryType.Adjustment, 2m, Utc(2026, 12, 1), reason: GoodReason);
+        balance.AdjustedAmount = 2m;
+        AddReset(Utc(2026, 1, 1));
+        AddReset(Utc(2027, 1, 1)); // run on 20 December, before the year ended
+        var sut = CreateSut();
+
+        var adjust = Assert.ThrowsAsync<BusinessRuleException>(() => sut.AddAdjustmentAsync(E1, AnnualLeave, Request(1m, Utc(2026, 12, 20))));
+        var opening = Assert.ThrowsAsync<BusinessRuleException>(() => sut.AddOpeningAsync(E1, AnnualLeave, Request(1m, Today)));
+        var reverse = Assert.ThrowsAsync<BusinessRuleException>(() => sut.ReverseAsync(old.Id, Reverse(GoodReason)));
+        var list = await sut.GetAdjustmentsAsync(E1, AnnualLeave);
+
+        const string closed = "The year reset for the leave year starting 1 January 2027 has already run, so the leave year before it is closed. Changes can be dated from 1 January 2027.";
+        Assert.Multiple(() =>
+        {
+            Assert.That(adjust!.Message, Is.EqualTo(closed));
+            Assert.That(opening!.Message, Is.EqualTo(closed));
+            Assert.That(reverse!.Message, Is.EqualTo(LeaveAdjustmentMessages.EntryInClosedYear));
+            Assert.That(list.CanChange, Is.False);
+            Assert.That(list.CannotChangeReason, Is.EqualTo(closed));
+            Assert.That(list.CanAddOpening, Is.False);
+            Assert.That(list.Items.Single().CanReverse, Is.False);
+            AssertNothingSaved();
+        });
+    }
+
+    [Test]
+    public void C3_TheCurrentLeaveYear_IsTheLatestResetsYear_WhenThatResetStartsAfterToday()
+    {
+        Assert.Multiple(() =>
+        {
+            Assert.That(LeaveAdjustmentRules.CurrentLeaveYear([Utc(2026, 1, 1), Utc(2027, 1, 1)], Today).Start, Is.EqualTo(Utc(2027, 1, 1)));
+            Assert.That(LeaveAdjustmentRules.CurrentLeaveYear([Utc(2026, 1, 1)], Today).Start, Is.EqualTo(Utc(2026, 1, 1)));
+            Assert.That(LeaveAdjustmentRules.CurrentLeaveYear([], Today).Start, Is.EqualTo(Utc(2026, 1, 1)));
+            Assert.That(LeaveAdjustmentRules.CurrentLeaveYear([Utc(2026, 7, 1)], Today).Start, Is.EqualTo(Utc(2026, 7, 1)));
+        });
+    }
+
+    // ---------- Round 2: worked example 4 to the end ----------
+
+    [Test]
+    public async Task Example4_OpeningForANewStarter_ThenTheDecemberAccrual_Is14_17()
+    {
+        _employees.Add(new Employee { Id = 110, OrganizationId = OrganizationId, FirstName = "Mia", LastName = "New", DateJoined = Utc(2026, 12, 1), IsActive = true });
+        await CreateSut().AddOpeningAsync(110, PersonalLeave, Request(12.50m, Utc(2026, 12, 1), "Balance carried over from previous payroll system at transfer."));
+        var balance = _balances.Single(x => x.EmployeeId == 110);
+        balance.Id = 71;
+        foreach (var entry in _ledger.Entries.Where(x => ReferenceEquals(x.LeaveBalance, balance)))
+            entry.LeaveBalanceId = 71;
+        _employees.RemoveAll(x => x.Id != 110);
+
+        var rules = new List<LeavePolicyRule>
+        {
+            new()
+            {
+                Id = 9,
+                OrganizationId = OrganizationId,
+                LeaveTypeId = PersonalLeave,
+                LeaveType = _leaveTypes[1],
+                AccrualRatePerPeriod = 1.67m,
+                AccrualFrequency = AccrualFrequency.Monthly,
+                EnableProration = true,
+                IsActive = true,
+                EffectiveFromDateUtc = Utc(2026, 1, 1),
+            },
+        };
+        await AccrualService(rules).RunAccrualAsync(new RunLeaveAccrualRequestModel { OrganizationId = OrganizationId, AsOfUtc = Utc(2026, 12, 31) });
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(LeaveBalanceMath.Available(balance), Is.EqualTo(14.17m));
+            AssertLedgerMatches(balance);
+        });
+    }
+
+    private LeaveAccrualService AccrualService(List<LeavePolicyRule>? rules = null)
+    {
+        var policies = new Mock<ILeavePolicyRuleRepository>();
+        policies.Setup(x => x.GetQueryable()).Returns(() => (rules ?? []).BuildMock());
+        var runs = new Mock<IBaseRepository<LeaveAccrualRun>>();
+        runs.Setup(x => x.GetQueryable()).Returns(() => _runs.BuildMock());
+        runs.Setup(x => x.AddAsync(It.IsAny<LeaveAccrualRun>(), It.IsAny<CancellationToken>()))
+            .Callback<LeaveAccrualRun, CancellationToken>((run, _) =>
+            {
+                run.Id = 500 + _runs.Count;
+                _runs.Add(run);
+            })
+            .Returns(Task.CompletedTask);
+        var employees = new Mock<IBaseRepository<Employee>>();
+        employees.Setup(x => x.GetQueryable()).Returns(() => _employees.BuildMock());
+        var history = new Mock<IBaseRepository<EmployeeEmploymentStatusHistory>>();
+        history.Setup(x => x.GetQueryable()).Returns(() => new List<EmployeeEmploymentStatusHistory>().BuildMock());
+        return new LeaveAccrualService(
+            policies.Object,
+            _balanceRepository.Object,
+            employees.Object,
+            runs.Object,
+            _ledger,
+            history.Object,
+            Mock.Of<IIdentityContext>(x => x.GetCurrent() == new UserIdentitySnapshot { UserId = UserId }),
+            new FixedTimeProvider(Today));
     }
 
     // ---------- helpers ----------

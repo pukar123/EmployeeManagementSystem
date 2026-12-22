@@ -199,13 +199,30 @@ public sealed class LeaveRunVoidService : ILeaveRunVoidService
                 MoveBack(balance, original);
             }
 
-            // A6: nothing reads it for amounts; it records that the balance is back at the end of the old year.
+            // A6: nothing reads it for amounts; it records that the balance is back at the end of the old year. An accrual
+            // void leaves it at the voided period's as-of date (review C5, accepted): nothing reads it for amounts either,
+            // and the re-run of the period sets it again.
             if (run.RunKind == LeaveAccrualRunKind.YearReset)
                 balance.BalanceAsOfUtc = run.PeriodStartDate.Date.AddDays(-1);
             balance.UpdatedAtUtc = now;
             _balanceRepository.Update(balance);
         }
 
+        // Review C1: rule 2 ("nothing has changed since the reset") is checked before the save, so a reset void marks
+        // every other balance of the organisation updated too (values unchanged). Any approval, cancellation,
+        // adjustment or run that changes one of them at the same moment then clashes on its row version (409).
+        if (run.RunKind == LeaveAccrualRunKind.YearReset)
+        {
+            var planned = plan.Balances.Select(x => x.Balance.Id).ToList();
+            var others = await _balanceRepository.GetQueryable()
+                .Where(x => x.OrganizationId == run.OrganizationId && !planned.Contains(x.Id))
+                .ToListAsync(cancellationToken);
+            foreach (var other in others)
+                _balanceRepository.Update(other);
+        }
+
+        // The run's own row version is checked by this save too: a catch-up written into the run, or an accrual or
+        // adjustment relying on this reset, touches it, so it cannot slip past the void (review C1).
         run.VoidedAtUtc = now;
         run.VoidedByUserId = userId;
         run.VoidReason = reason;

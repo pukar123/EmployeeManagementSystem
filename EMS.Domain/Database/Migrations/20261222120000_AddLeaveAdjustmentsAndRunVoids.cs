@@ -138,6 +138,15 @@ namespace EMS.Domain.Database.Migrations
                 table: Runs,
                 sql: LeaveAccrualRunConfiguration.VoidCheckSql);
 
+            // Review C1: a void and every save that depends on the run touch this row version.
+            migrationBuilder.AddColumn<byte[]>(
+                name: "RowVersion",
+                schema: Schema,
+                table: Runs,
+                type: "rowversion",
+                rowVersion: true,
+                nullable: false);
+
             // 4. The B12 unique indexes cover live runs only, so a voided period can be run again.
             migrationBuilder.DropIndex(
                 name: LeaveAccrualRunConfiguration.AccrualPeriodIndexName,
@@ -200,6 +209,11 @@ namespace EMS.Domain.Database.Migrations
 
             migrationBuilder.DropCheckConstraint(
                 name: LeaveAccrualRunConfiguration.VoidCheckName,
+                schema: Schema,
+                table: Runs);
+
+            migrationBuilder.DropColumn(
+                name: "RowVersion",
                 schema: Schema,
                 table: Runs);
 

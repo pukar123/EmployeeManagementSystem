@@ -113,6 +113,7 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
             TestUsers.Manager(TestSeed.M1),
             TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveUserRole),
             TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveSettingsOnlyRole),
+            TestUsers.LinkedTo(TestSeed.E2, LeaveAccessSeed.LeaveOverviewOnlyRole),
             TestUsers.NoRole,
         };
         var openingA = OpeningOfE1(LeaveAdjustmentSeed.AccessOpeningLeaveTypeA);

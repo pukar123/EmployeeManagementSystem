@@ -16,6 +16,7 @@ public sealed class LeaveBalanceSaveBarrierInterceptor : SaveChangesInterceptor
 
     private readonly object _gate = new();
     private int? _balanceId;
+    private int? _runId;
     private int _parties;
     private int _arrived;
     private TaskCompletionSource _released = NewSource();
@@ -26,6 +27,23 @@ public sealed class LeaveBalanceSaveBarrierInterceptor : SaveChangesInterceptor
         lock (_gate)
         {
             _balanceId = balanceId;
+            _runId = null;
+            _parties = parties;
+            _arrived = 0;
+            _released = NewSource();
+        }
+    }
+
+    /// <summary>
+    /// B19 round 2: holds the next <paramref name="parties"/> saves that modify accrual run <paramref name="runId"/> (a void,
+    /// or a catch-up written into the run), so each has read the run before any of them saves.
+    /// </summary>
+    public void ArmRun(int runId, int parties)
+    {
+        lock (_gate)
+        {
+            _balanceId = null;
+            _runId = runId;
             _parties = parties;
             _arrived = 0;
             _released = NewSource();
@@ -48,6 +66,7 @@ public sealed class LeaveBalanceSaveBarrierInterceptor : SaveChangesInterceptor
         lock (_gate)
         {
             _balanceId = null;
+            _runId = null;
             _released.TrySetResult();
         }
     }
@@ -61,15 +80,19 @@ public sealed class LeaveBalanceSaveBarrierInterceptor : SaveChangesInterceptor
         lock (_gate)
         {
             var balanceId = _balanceId;
-            if (balanceId is not null && eventData.Context is { } context &&
-                context.ChangeTracker.Entries<LeaveBalance>()
-                    .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == balanceId.Value))
+            var runId = _runId;
+            if (eventData.Context is { } context &&
+                ((balanceId is not null && context.ChangeTracker.Entries<LeaveBalance>()
+                     .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == balanceId.Value)) ||
+                 (runId is not null && context.ChangeTracker.Entries<LeaveAccrualRun>()
+                     .Any(entry => entry.State == EntityState.Modified && entry.Entity.Id == runId.Value))))
             {
                 _arrived++;
                 waitFor = _released.Task;
                 if (_arrived >= _parties)
                 {
                     _balanceId = null;
+                    _runId = null;
                     _released.TrySetResult();
                 }
             }

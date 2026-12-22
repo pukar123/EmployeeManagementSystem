@@ -75,10 +75,12 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
 
         // G2: never accrue into a leave year that has already been closed by a later reset. B19: voided runs are
         // treated as if they never happened, here and in every run query below.
-        var latestResetStart = await _runRepository.GetQueryable()
+        var latestReset = await _runRepository.GetQueryable()
+            .AsNoTracking()
             .Where(x => x.OrganizationId == organizationId && x.RunKind == LeaveAccrualRunKind.YearReset && x.VoidedAtUtc == null)
-            .Select(x => (DateTime?)x.PeriodStartDate)
-            .MaxAsync(cancellationToken);
+            .OrderByDescending(x => x.PeriodStartDate)
+            .FirstOrDefaultAsync(cancellationToken);
+        var latestResetStart = latestReset?.PeriodStartDate;
         if (latestResetStart.HasValue && asOfDate < latestResetStart.Value.Date)
         {
             throw new BusinessRuleException(
@@ -151,6 +153,11 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
 
         if (toAccrue.Count > 0 || catchUp.Entries > 0)
         {
+            // B19 review C1: this accrual relies on the latest reset (G2 and the leave-year floor), so it touches that
+            // run's row version; a void of the reset saving at the same moment then makes one of the two a 409.
+            if (latestReset is not null)
+                _runRepository.Update(latestReset);
+
             await SaveRunAsync(
                 LeaveAccrualRunConfiguration.AccrualPeriodIndexName,
                 LeaveAccrualMessages.AccrualRunCollision,
@@ -218,12 +225,18 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
 
         // Review C6: a reset would turn a balance still doubled by the old reset bug into a real carry and erase the
         // fingerprint, so it waits until every such balance has been corrected or accepted by the ledger backfill.
-        // B19 (requirements §2.3): only the backfill's Opening (type 1) counts as reviewed, never a ManualOpening.
+        // B19 review C2: a balance with a manual opening or adjustment counts as reviewed too. B19 only writes those
+        // on a balance that already agrees with its ledger, so its amount is explained by entries, not by the old bug;
+        // otherwise an opening equal to the carry would block the reset with a flag the backfill could never clear.
         var looksDoubledIds = balances.Where(LeaveLedgerWriter.LooksDoubledFromOldReset).Select(x => x.Id).ToList();
         if (looksDoubledIds.Count > 0)
         {
             var withOpening = await _ledgerRepository.GetQueryable()
-                .Where(x => x.EntryType == LeaveLedgerEntryType.Opening && looksDoubledIds.Contains(x.LeaveBalanceId))
+                .Where(x =>
+                    (x.EntryType == LeaveLedgerEntryType.Opening ||
+                     x.EntryType == LeaveLedgerEntryType.ManualOpening ||
+                     x.EntryType == LeaveLedgerEntryType.Adjustment) &&
+                    looksDoubledIds.Contains(x.LeaveBalanceId))
                 .Select(x => x.LeaveBalanceId)
                 .ToListAsync(cancellationToken);
             var unresolved = looksDoubledIds.Except(withOpening).OrderBy(x => x).ToList();
@@ -482,6 +495,7 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
                 .ToDictionaryAsync(x => x.Id, cancellationToken);
 
         var today = context.Now.Date;
+        var touchedRuns = new HashSet<int>();
         foreach (var candidate in candidates)
         {
             var run = candidate.Run;
@@ -536,6 +550,11 @@ public sealed class LeaveAccrualService : ILeaveAccrualService
                         context.UserId),
                     cancellationToken);
                 context.AddAccruedPeriod(employee.Id, leaveTypeId, period);
+
+                // B19 review C1: a catch-up written into a recorded run touches that run's row version, so a void of the
+                // run saving at the same moment cannot miss this entry (one of the two is a 409).
+                if (!candidate.IsNew && touchedRuns.Add(run.Id))
+                    _runRepository.Update(run);
 
                 target.CatchUpEntries++;
                 result.Entries++;

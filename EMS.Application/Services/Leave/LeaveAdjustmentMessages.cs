@@ -88,6 +88,10 @@ public static class LeaveAdjustmentMessages
     public static string DateBeforeLeaveYear(DateTime leaveYearStart)
         => $"The date must be in the current leave year (from {LeaveAmountText.Date(leaveYearStart)}). Earlier years are closed by the year reset.";
 
+    /// <summary>Review C3: a reset for the next leave year has already run, so the year up to today is closed.</summary>
+    public static string ClosedByEarlyReset(DateTime resetStart)
+        => $"The year reset for the leave year starting {LeaveAmountText.Date(resetStart)} has already run, so the leave year before it is closed. Changes can be dated from {LeaveAmountText.Date(resetStart)}.";
+
     public static string DateBeforeHistory(DateTime historyStart)
         => $"The date can't be before this balance's history starts on {LeaveAmountText.Date(historyStart)}.";
 
