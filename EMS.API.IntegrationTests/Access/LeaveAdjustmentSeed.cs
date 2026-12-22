@@ -37,6 +37,13 @@ public static class LeaveAdjustmentSeed
     public const int AnnualLeaveTypeId = 7201;
     public const int PersonalLeaveTypeId = 7202;
 
+    /// <summary>
+    /// AE3's own organisation and leave type: its balance deliberately does not match its ledger, so it is kept out of
+    /// organisation 7201, which every case checks with <see cref="LedgerAssert"/>.
+    /// </summary>
+    public const int HistoryOrganizationId = 7202;
+    public const int HistoryLeaveTypeId = 7203;
+
     public static readonly SeededEmployee AE1 = new("AE1", EmployeeId: 7211, UserId: 7261, FirstName: "Ada", LastName: "Adjust");
     public static readonly SeededEmployee AE2 = new("AE2", EmployeeId: 7212, UserId: 7262, FirstName: "Ben", LastName: "Negative");
     public static readonly SeededEmployee AE3 = new("AE3", EmployeeId: 7213, UserId: 7263, FirstName: "Cleo", LastName: "NoHistory");
@@ -96,14 +103,19 @@ public static class LeaveAdjustmentSeed
         AddLeaveType(db, OrganizationId, AnnualLeaveTypeId, "Annual leave", LeaveUnit.Hours, now);
         AddLeaveType(db, OrganizationId, PersonalLeaveTypeId, "Personal leave", LeaveUnit.Days, now);
 
-        foreach (var employee in new[] { AE1, AE2, AE3, AE4, AE6, AE7, AE8 })
+        foreach (var employee in new[] { AE1, AE2, AE4, AE6, AE7, AE8 })
             db.Employees.Add(NewEmployee(employee, archived: false, now));
         db.Employees.Add(NewEmployee(AE5, archived: true, now));
+        db.Organizations.Add(new Organization { Id = HistoryOrganizationId, Name = "B19 Adjust History Org", IsActive = true });
+        AddLeaveType(db, HistoryOrganizationId, HistoryLeaveTypeId, "Annual leave", LeaveUnit.Hours, now);
+        var ae3 = NewEmployee(AE3, archived: false, now);
+        ae3.OrganizationId = HistoryOrganizationId;
+        db.Employees.Add(ae3);
 
         // Worked example 1: 80 accrued, 4 used, 76.00 available, explained by one backfill opening.
         AddConsistentBalance(db, BalanceAE1, AE1, AnnualLeaveTypeId, accrued: 80m, used: 4m, now);
         AddConsistentBalance(db, BalanceAE2, AE2, PersonalLeaveTypeId, accrued: 1m, used: 0m, now);
-        AddBalance(db, BalanceAE3, OrganizationId, AE3.EmployeeId, AnnualLeaveTypeId, opening: 20m, accrued: 0m, used: 0m, now); // no entries
+        AddBalance(db, BalanceAE3, HistoryOrganizationId, AE3.EmployeeId, HistoryLeaveTypeId, opening: 20m, accrued: 0m, used: 0m, now); // no entries
         AddConsistentBalance(db, BalanceAE5, AE5, AnnualLeaveTypeId, accrued: 5m, used: 0m, now);
         AddConsistentBalance(db, BalanceAE6, AE6, AnnualLeaveTypeId, accrued: 76m, used: 0m, now);
         AddConsistentBalance(db, BalanceAE7, AE7, AnnualLeaveTypeId, accrued: 10m, used: 0m, now);

@@ -259,7 +259,7 @@ public sealed class LeaveAdjustmentTests : AccessTestFixture
     {
         var user = LeaveAdmin;
 
-        var history = await ExpectStatusAsync(user, HttpMethod.Post, Adjust(LeaveAdjustmentSeed.AE3), HttpStatusCode.BadRequest, Request(1m));
+        var history = await ExpectStatusAsync(user, HttpMethod.Post, Adjust(LeaveAdjustmentSeed.AE3, LeaveAdjustmentSeed.HistoryLeaveTypeId), HttpStatusCode.BadRequest, Request(1m));
         var archived = await ExpectStatusAsync(user, HttpMethod.Post, Adjust(LeaveAdjustmentSeed.AE5), HttpStatusCode.BadRequest, Request(1m));
         var noBalance = await ExpectStatusAsync(user, HttpMethod.Post, Adjust(LeaveAdjustmentSeed.AE1, LeaveAdjustmentSeed.PersonalLeaveTypeId), HttpStatusCode.BadRequest, Request(1m));
         var otherOrgType = await ExpectStatusAsync(user, HttpMethod.Post, Adjust(LeaveAdjustmentSeed.AE1, LeaveAccessSeed.LeaveTypeId), HttpStatusCode.NotFound, Request(1m));
