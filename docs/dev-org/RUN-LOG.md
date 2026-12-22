@@ -289,3 +289,19 @@
   - Employees now see the name of the person who approved their leave. That's the default I chose; say if you'd rather hide it.
   - Leave admins can see every organisation's staff until B33 is done.
   - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-23 — B19 Balance adjustments and opening balances with reasons
+- Outcome: Done (2 build rounds)
+- What changed:
+  - Leave admins can set an opening balance for an employee or adjust a balance up or down, always with a written reason (10 to 500 characters). Each change is saved for good, appears in the "Why this balance?" view with its reason and who made it, and is recorded in the audit trail.
+  - Mistakes can't be edited or deleted; they are fixed by reversing the change, which can happen only once. Changes must be dated in the current leave year and not in the future; taking a balance below zero needs an extra confirmation; nobody can change their own balance; only one manual opening per balance per year.
+  - Full admins can cancel ("void") a wrong accrual or year-end run with a reason. Every change that run made is reversed in one go, and the period can then be run again correctly. A year-end reset can't be cancelled once anything has happened after it.
+  - Database change: new columns and checks on the leave records and runs (applied and checked automatically on GitHub).
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green: 1444 .NET tests and all 50 real SQL Server tests, including tests where a cancel and another change hit at the same moment; 157 frontend tests.
+- Reviewer: strengths — a change can't be reversed twice, a re-run after a cancel can't add leave twice, and the database change is safe. Three problems introduced were fixed before merge (a rare way to get leave twice when cancelling a run, an opening balance that could block the year-end reset, and changes still allowed in an already closed year). Remaining: spotting two leave admins quietly raising each other's balances (added to B20), limiting all of this to the leave admin's own organisation (B33), and small tidy-ups (B46).
+- PR: see the B19 pull request into development
+- Needs the CEO:
+  - Cancelling whole runs is for full admins only until B33 is done; leave admins can adjust single balances. Say if you want this different.
+  - Until B20 adds a report, nothing flags two leave admins adjusting each other's balances; the audit trail records every change and who made it.
+  - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
