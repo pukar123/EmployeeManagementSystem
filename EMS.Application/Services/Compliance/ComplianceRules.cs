@@ -26,7 +26,9 @@ public static class ComplianceRules
 
     /// <summary>
     /// Current employees with no current manager (none, an archived, Inactive or Terminated one, or themselves), leaving
-    /// out anyone at the top of a reporting line: someone who is the manager of at least one other current employee.
+    /// out anyone at the top of a reporting line: someone with <b>no manager set at all</b> who is the manager of at least
+    /// one other current employee (N3). A team lead whose own manager has left is still counted (review C1, round 2),
+    /// because nobody can approve their leave.
     /// </summary>
     public static Expression<Func<Employee, bool>> HasNoCurrentManager(int organizationId)
         => e => e.OrganizationId == organizationId
@@ -38,10 +40,11 @@ public static class ComplianceRules
                     || e.Manager.IsArchived
                     || e.Manager.EmploymentStatus == EmploymentStatus.Terminated
                     || e.Manager.EmploymentStatus == EmploymentStatus.Inactive)
-                && !e.DirectReports.Any(r => r.Id != e.Id
-                                             && r.OrganizationId == organizationId
-                                             && !r.IsArchived
-                                             && (r.EmploymentStatus == EmploymentStatus.Active || r.EmploymentStatus == EmploymentStatus.Preboarding));
+                && !(e.ManagerId == null
+                     && e.DirectReports.Any(r => r.Id != e.Id
+                                                 && r.OrganizationId == organizationId
+                                                 && !r.IsArchived
+                                                 && (r.EmploymentStatus == EmploymentStatus.Active || r.EmploymentStatus == EmploymentStatus.Preboarding)));
 
     /// <summary>Current employees with no login: the identity key is null, empty or only spaces.</summary>
     public static Expression<Func<Employee, bool>> HasNoLogin(int organizationId)

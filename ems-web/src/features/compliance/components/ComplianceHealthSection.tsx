@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useId } from "react";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { Badge } from "@/shared/components/Badge";
@@ -12,6 +13,7 @@ import { useComplianceChecks } from "../hooks";
 import type { ComplianceCheckResult } from "../types/compliance.types";
 import { severityTone, sortChecks } from "../utils/complianceDisplay";
 import { isHttpStatus } from "../utils/httpStatus";
+import { fixLinkAccessibleName } from "../utils/leaveChangesFilters";
 
 const linkButtonClass =
   "inline-flex items-center justify-center gap-2 rounded-xl px-3 py-1.5 text-xs font-medium transition-all duration-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
@@ -86,13 +88,16 @@ function CheckCard({ check }: { check: ComplianceCheckResult }) {
   const tone = severityTone(check.severity);
   const couldNotRun = check.status === "CouldNotRun";
   const allClear = check.status === "AllClear";
+  const titleId = useId();
 
   return (
     <article className="flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-soft">
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1">
           <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">{check.area}</p>
-          <h2 className="text-base font-medium text-foreground">{check.title}</h2>
+          <h2 id={titleId} className="text-base font-medium text-foreground">
+            {check.title}
+          </h2>
         </div>
         {couldNotRun ? null : <Badge variant={tone.variant}>{tone.label}</Badge>}
       </div>
@@ -110,6 +115,8 @@ function CheckCard({ check }: { check: ComplianceCheckResult }) {
       <div>
         <Link
           href={check.fixRoute}
+          aria-label={fixLinkAccessibleName(check.fixLabel, check.title)}
+          aria-describedby={titleId}
           className={cn(
             linkButtonClass,
             allClear || couldNotRun

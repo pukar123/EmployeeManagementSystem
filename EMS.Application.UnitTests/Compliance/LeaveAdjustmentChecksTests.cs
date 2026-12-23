@@ -183,6 +183,17 @@ public sealed class LeaveAdjustmentChecksTests
         AssertFixRouteHasNoIds(outcome.Text.FixRoute, [501, 502, 503, 504, 505, 506, 507]);
     }
 
+    [TestCase("76.00", 1)]
+    [TestCase("75.99", 0)]
+    public async Task Large_HoursThreshold_Boundary(string hours, int expected)
+    {
+        // Round 2 (Tester D2): 76.00 hours reaches the default threshold, 75.99 does not.
+        var amount = decimal.Parse(hours, System.Globalization.CultureInfo.InvariantCulture);
+        var entries = new List<LeaveLedgerEntry> { NewEntry(EAHours, 801, amount, Utc(2026, 12, 20)) };
+
+        Assert.That((await new LeaveAdjustmentsLargeCheck(Ledger(entries)).RunAsync(Context(), CancellationToken.None)).Count, Is.EqualTo(expected));
+    }
+
     [Test]
     public async Task Large_OverTheThresholdInBothUnits_CountsOnce()
     {

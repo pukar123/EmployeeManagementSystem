@@ -28,6 +28,19 @@ public sealed class FixScreenFilterTests
     }
 
     [Test]
+    public async Task Directory_ManagerNone_ListsATeamLeadWhoseManagerHasLeft()
+    {
+        var seed = ComplianceTestData.WireManagers(
+            Emp(50, "Head", EMS.Domain.Enums.EmploymentStatus.Terminated),
+            Emp(51, "Lead", managerId: 50),
+            Emp(52, "Report", managerId: 51));
+
+        var result = await DirectoryService(seed).QueryAsync(DirectoryQuery(managerStatus: "none"));
+
+        Assert.That(result.Items.Select(x => x.FirstName), Is.EqualTo(new[] { "Lead" }));
+    }
+
+    [Test]
     public void Directory_ManagerNoneWithAManager_IsRefused()
     {
         var query = DirectoryQuery(managerStatus: "none");

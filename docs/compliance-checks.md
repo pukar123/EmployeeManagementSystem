@@ -16,3 +16,11 @@ with a message naming the option. No secret is involved, so nothing goes in `.en
 | `LargeTotalHours` | 76.00 | 0.01–3000 | The large-changes check, for hours-based leave types |
 
 Every "today" and "now" is UTC until B36 brings the organisation's time zone.
+
+## Adding a check
+
+Write one class that implements `IComplianceCheck` in `EMS.Application/Services/Compliance/Checks/` and add one
+`builder.Services.AddScoped<IComplianceCheck, NewCheck>();` line in `EMS.API/Program.cs`. Nothing else is needed: the
+page shows every registered check, and no test holds the list or number of checks. To prove the new check's count,
+add its unit test, its key and count to `ComplianceSeed.ExpectedCounts`, and (for the SQL Server query budget) its key
+to `Seeded` and, if it needs more than one query, to `Budgets` in `ComplianceQueryBudgetSqlServerTests`.

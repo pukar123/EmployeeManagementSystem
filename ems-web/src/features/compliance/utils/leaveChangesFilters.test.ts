@@ -95,3 +95,23 @@ describe("toLeaveChangesQuery", () => {
     });
   });
 });
+
+describe("withEmployeeSearch (round 2, Tester O3)", () => {
+  it("sets the search and goes back to page 1", async () => {
+    const { withEmployeeSearch } = await import("./leaveChangesFilters");
+    const filters = { ...parseLeaveChangesSearch(params(""), today), page: 7 };
+    expect(withEmployeeSearch(filters, "Sam")).toEqual({ ...filters, employeeSearch: "Sam", page: 1 });
+  });
+});
+
+describe("fixLinkAccessibleName (round 2, review C5)", () => {
+  it("makes links with the same label different", async () => {
+    const { fixLinkAccessibleName } = await import("./leaveChangesFilters");
+    const names = [
+      fixLinkAccessibleName("Open the employee list", "Employees with no manager"),
+      fixLinkAccessibleName("Open the employee list", "Employees with no login"),
+    ];
+    expect(new Set(names).size).toBe(2);
+    expect(names[0]).toBe("Open the employee list: Employees with no manager");
+  });
+});

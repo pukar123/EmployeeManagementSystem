@@ -99,3 +99,13 @@ export function toLeaveChangesQuery(filters: LeaveChangesFilters, organizationId
   if (search.length >= 2) query.employeeSearch = search.slice(0, 100);
   return query;
 }
+
+/** A new employee search always goes back to page 1, so a later page can never show empty for it. */
+export function withEmployeeSearch(filters: LeaveChangesFilters, employeeSearch: string): LeaveChangesFilters {
+  return { ...filters, employeeSearch, page: 1 };
+}
+
+/** The Fix link's accessible name: its label and the check's title, so every link on the page can be told apart. */
+export function fixLinkAccessibleName(fixLabel: string, title: string): string {
+  return `${fixLabel}: ${title}`;
+}

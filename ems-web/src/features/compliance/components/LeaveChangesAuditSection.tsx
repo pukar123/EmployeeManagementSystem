@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { getErrorMessage } from "@/shared/api/http-client";
@@ -23,6 +23,7 @@ import {
   todayUtc,
   toLeaveChangesQuery,
   validateDateRange,
+  withEmployeeSearch,
   type LeaveChangesFilters,
 } from "../utils/leaveChangesFilters";
 
@@ -40,9 +41,18 @@ export function LeaveChangesAuditSection() {
   const [filters, setFilters] = useState<LeaveChangesFilters>(() => parseLeaveChangesSearch(searchParams, today));
   const [searchText, setSearchText] = useState("");
   const employeeSearch = useDebouncedValue(searchText, 300);
+  // Round 2 (Tester O3): when the debounced search changes, go back to page 1 (adjusted during render, no effect).
+  const [searchedFor, setSearchedFor] = useState(employeeSearch);
+  if (employeeSearch !== searchedFor) {
+    setSearchedFor(employeeSearch);
+    setFilters((prev) => withEmployeeSearch(prev, employeeSearch));
+  }
+  const ids = useId();
+  const fieldId = (name: string) => `${ids}-${name}`;
 
   const dateError = validateDateRange(filters.from, filters.to, today);
   const effective = useMemo(() => ({ ...filters, employeeSearch }), [filters, employeeSearch]);
+
   const query = organizationId != null && dateError === null ? toLeaveChangesQuery(effective, organizationId) : null;
 
   const changesQuery = useLeaveChanges(query);
@@ -80,14 +90,15 @@ export function LeaveChangesAuditSection() {
       />
 
       <div className="grid gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid-cols-2 lg:grid-cols-3">
-        <Field label="From">
-          <input type="date" className={inputClass} value={filters.from} max={today} onChange={(e) => update({ from: e.target.value })} />
+        <Field label="From" htmlFor={fieldId("from")}>
+          <input id={fieldId("from")} type="date" className={inputClass} value={filters.from} max={today} onChange={(e) => update({ from: e.target.value })} />
         </Field>
-        <Field label="To">
-          <input type="date" className={inputClass} value={filters.to} max={today} onChange={(e) => update({ to: e.target.value })} />
+        <Field label="To" htmlFor={fieldId("to")}>
+          <input id={fieldId("to")} type="date" className={inputClass} value={filters.to} max={today} onChange={(e) => update({ to: e.target.value })} />
         </Field>
-        <Field label="Type">
+        <Field label="Type" htmlFor={fieldId("kind")}>
           <select
+            id={fieldId("kind")}
             className={inputClass}
             value={filters.kind}
             onChange={(e) => update({ kind: e.target.value as LeaveChangeKind })}
@@ -99,8 +110,9 @@ export function LeaveChangesAuditSection() {
             ))}
           </select>
         </Field>
-        <Field label="Leave type">
+        <Field label="Leave type" htmlFor={fieldId("leave-type")}>
           <select
+            id={fieldId("leave-type")}
             className={inputClass}
             value={filters.leaveTypeId ?? ""}
             onChange={(e) => update({ leaveTypeId: e.target.value === "" ? null : Number(e.target.value) })}
@@ -113,8 +125,9 @@ export function LeaveChangesAuditSection() {
             ))}
           </select>
         </Field>
-        <Field label="Recorded by">
+        <Field label="Recorded by" htmlFor={fieldId("recorded-by")}>
           <SearchableSelect
+            id={fieldId("recorded-by")}
             options={people}
             value={filters.recordedByUserId}
             onChange={(value) => update({ recordedByUserId: value })}
@@ -122,8 +135,10 @@ export function LeaveChangesAuditSection() {
             emptyLabel="Anyone"
           />
         </Field>
-        <Field label="Employee">
+        <Field label="Employee" htmlFor={fieldId("employee")}>
           <SearchInput
+            id={fieldId("employee")}
+            aria-label="Employee"
             value={searchText}
             onChange={(e) => {
               setSearchText(e.target.value);
@@ -159,6 +174,7 @@ export function LeaveChangesAuditSection() {
           ) : null}
           <div className={cn("overflow-x-auto rounded-xl border border-border", changesQuery.isFetching && "opacity-70")}>
             <table className="w-full min-w-[960px] text-left text-sm">
+              <caption className="sr-only">Manual leave changes, newest first</caption>
               <thead className="border-b border-border bg-muted/50">
                 <tr>
                   {["#", "When", "Recorded by", "Employee", "Leave type", "Change", "Applies to", "Reason", "Note"].map((heading) => (
@@ -224,10 +240,13 @@ export function LeaveChangesAuditSection() {
   );
 }
 
-function Field({ label, children }: { label: string; children: ReactNode }) {
+/** Round 2 (review C5): a real <label> tied to its control, so screen readers announce each filter's name. */
+function Field({ label, htmlFor, children }: { label: string; htmlFor: string; children: ReactNode }) {
   return (
     <div>
-      <span className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+      <label htmlFor={htmlFor} className="mb-1 block text-xs font-medium uppercase tracking-wide text-muted-foreground">
+        {label}
+      </label>
       {children}
     </div>
   );

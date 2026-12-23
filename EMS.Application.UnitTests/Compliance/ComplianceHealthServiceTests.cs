@@ -15,7 +15,8 @@ public sealed class ComplianceHealthServiceTests
     public static ComplianceHealthService Service(
         IEnumerable<IComplianceCheck> checks,
         bool isAdmin = true,
-        ComplianceCheckOptions? options = null)
+        ComplianceCheckOptions? options = null,
+        Microsoft.Extensions.Logging.ILogger<ComplianceHealthService>? logger = null)
     {
         var access = new Mock<ILeaveAdminAccessService>();
         access.Setup(a => a.IsAdminAsync(It.IsAny<CancellationToken>())).ReturnsAsync(isAdmin);
@@ -26,7 +27,7 @@ public sealed class ComplianceHealthServiceTests
             organizations.Object,
             Microsoft.Extensions.Options.Options.Create(options ?? new ComplianceCheckOptions()),
             new FixedTimeProvider(Now),
-            NullLogger<ComplianceHealthService>.Instance);
+            logger ?? NullLogger<ComplianceHealthService>.Instance);
     }
 
     [Test]
@@ -120,6 +121,22 @@ public sealed class ComplianceHealthServiceTests
     }
 
     [Test]
+    public async Task FailingCheck_IsLoggedWithTheKeyTypeAndMessage_NotTheExceptionObject()
+    {
+        var logger = new RecordingLogger();
+
+        await Service([new FakeCheck("broken", 10, 0, fails: true)], logger: logger).RunAsync(Org);
+
+        Assert.That(logger.Entries, Has.Count.EqualTo(1));
+        var (message, exception) = logger.Entries[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That(exception, Is.Null, "the exception object is not logged");
+            Assert.That(message, Is.EqualTo("Compliance check broken could not run: InvalidOperationException: The check failed."));
+        });
+    }
+
+    [Test]
     public void Cancellation_IsNotCaught()
     {
         var checks = new IComplianceCheck[] { new FakeCheck("cancelled", 10, 0, cancels: true) };
@@ -154,6 +171,25 @@ public sealed class ComplianceHealthServiceTests
     [TestCase(0, "person", "people", "0 people")]
     public void CountText_SingularAndPlural(int count, string singular, string plural, string expected)
         => Assert.That(ComplianceText.Count(count, singular, plural), Is.EqualTo(expected));
+
+    private sealed class RecordingLogger : Microsoft.Extensions.Logging.ILogger<ComplianceHealthService>
+    {
+        public List<(string Message, Exception? Exception)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+            => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel,
+            Microsoft.Extensions.Logging.EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+            => Entries.Add((formatter(state, exception), exception));
+    }
 
     /// <summary>A check that returns a fixed count and records how it was run.</summary>
     private sealed class FakeCheck : IComplianceCheck

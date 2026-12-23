@@ -26,3 +26,20 @@ describe("compliance components render no raw ids", () => {
     expect(item).not.toMatch(/\b\w*[iI]d\??:/);
   });
 });
+
+describe("accessibility (round 2, review C5)", () => {
+  it("every audit filter has a label tied to its control, and the table a caption", () => {
+    const source = readFileSync(path.resolve(__dirname, "components/LeaveChangesAuditSection.tsx"), "utf8");
+    const fields = [...source.matchAll(/<Field label="([^"]+)" htmlFor=\{fieldId\("([^"]+)"\)\}/g)];
+    expect(fields.map((m) => m[1])).toEqual(["From", "To", "Type", "Leave type", "Recorded by", "Employee"]);
+    for (const [, , name] of fields) expect(source).toContain(`id={fieldId("${name}")}`);
+    expect(source).toContain("<label htmlFor={htmlFor}");
+    expect(source).toContain("<caption");
+  });
+
+  it("each Fix link has its own accessible name and points at its card title", () => {
+    const source = readFileSync(path.resolve(__dirname, "components/ComplianceHealthSection.tsx"), "utf8");
+    expect(source).toContain("aria-label={fixLinkAccessibleName(check.fixLabel, check.title)}");
+    expect(source).toContain("aria-describedby={titleId}");
+  });
+});

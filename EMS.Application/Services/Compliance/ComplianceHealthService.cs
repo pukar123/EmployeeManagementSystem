@@ -77,8 +77,13 @@ public sealed class ComplianceHealthService : IComplianceHealthService
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The check key only: no data, and never a reason or a name.
-            _logger.LogWarning(ex, "Compliance check {CheckKey} could not run.", check.Key);
+            // The check key and the exception's type and message only (round 2, Tester O2): never the exception object, whose
+            // data or inner exceptions could hold personal details.
+            _logger.LogWarning(
+                "Compliance check {CheckKey} could not run: {ExceptionType}: {ExceptionMessage}",
+                check.Key,
+                ex.GetType().Name,
+                ex.Message);
             return ToResult(check, check.Describe(context), count: null, countText: null);
         }
     }

@@ -28,9 +28,11 @@ public sealed class ComplianceCheckRegistrationTests
             .OrderBy(t => t.Name, StringComparer.Ordinal)
             .ToList();
 
+    // Round 2 (Tester D1): no test holds the number of checks. Adding one is one class plus one registration line, and
+    // every test below works from the checks it finds.
     [Test]
-    public void ThereAreElevenChecks()
-        => Assert.That(CheckTypes(), Has.Count.EqualTo(11));
+    public void ChecksAreFound()
+        => Assert.That(CheckTypes(), Is.Not.Empty);
 
     [Test]
     public void EveryCheck_IsRegisteredInProgram_Once()

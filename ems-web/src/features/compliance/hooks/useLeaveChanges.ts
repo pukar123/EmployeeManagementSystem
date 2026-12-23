@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { complianceService } from "../services/complianceService";
 import { complianceKeys } from "../services/query-keys";
 import type { LeaveChangesQuery } from "../types/compliance.types";
@@ -14,8 +14,9 @@ export function useLeaveChanges(query: LeaveChangesQuery | null) {
     queryFn: () => complianceService.fetchLeaveChanges(query!),
     enabled: query != null && query.organizationId > 0,
     staleTime: 0,
+    // Round 2 (review C4): the rows hold names and reasons, so nothing is kept once the page is closed.
+    gcTime: 0,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
     retry: noRetryOnRefusal,
   });
 }
@@ -27,8 +28,8 @@ export function useLeaveChangeOptions(organizationId: number | null | undefined,
     queryFn: () => complianceService.fetchLeaveChangeOptions(organizationId!, from, to),
     enabled: enabled && organizationId != null && organizationId > 0,
     staleTime: 0,
+    gcTime: 0,
     refetchOnWindowFocus: false,
-    placeholderData: keepPreviousData,
     retry: noRetryOnRefusal,
   });
 }

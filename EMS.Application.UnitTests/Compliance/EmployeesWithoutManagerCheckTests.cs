@@ -74,6 +74,39 @@ public sealed class EmployeesWithoutManagerCheckTests
         Assert.That(outcome.Count, Is.EqualTo(expected));
     }
 
+    [TestCase(EmploymentStatus.Terminated, false)]
+    [TestCase(EmploymentStatus.Inactive, false)]
+    [TestCase(EmploymentStatus.Active, true)]
+    public async Task TeamLeadWhoseOwnManagerHasLeft_IsCounted_TheirReportIsNot(EmploymentStatus headStatus, bool headArchived)
+    {
+        // Round 2 (review C1): only someone with no manager set at all is the top of a line. A lead who still has staff
+        // but whose own manager has left (or is away) has nobody to approve their leave.
+        var seed = WireManagers(
+            Emp(50, "Head", headStatus, archived: headArchived),
+            Emp(51, "Lead", managerId: 50),
+            Emp(52, "Report", managerId: 51));
+        var check = new EmployeesWithoutManagerCheck(Repository(seed).Object);
+
+        var outcome = await check.RunAsync(Context(), CancellationToken.None);
+
+        Assert.That(outcome.Count, Is.EqualTo(1), "the lead only");
+    }
+
+    [Test]
+    public async Task TopOfALine_WithNoManagerSet_IsLeftOut_ButALeadWhoManagesThemselvesIsCounted()
+    {
+        var seed = WireManagers(
+            Emp(60, "Top"),
+            Emp(61, "UnderTop", managerId: 60),
+            Emp(62, "SelfLead", managerId: 62),
+            Emp(63, "UnderSelfLead", managerId: 62));
+        var check = new EmployeesWithoutManagerCheck(Repository(seed).Object);
+
+        var outcome = await check.RunAsync(Context(), CancellationToken.None);
+
+        Assert.That(outcome.Count, Is.EqualTo(1), "SelfLead only; Top has no manager set and has staff");
+    }
+
     [Test]
     public async Task OwnManager_IsCounted_AndIsNotTopOfALine()
     {

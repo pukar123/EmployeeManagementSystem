@@ -19,14 +19,20 @@ public sealed class ComplianceHealthTests : AccessTestFixture
 {
     private const int EmptyOrganizationId = 9899;
     private const string TestOnlyKey = "test-only-check";
+    private const string ThrowawayKey = "throwaway-check";
 
     private static readonly Regex Digit = new(@"\d", RegexOptions.CultureInvariant);
     private static readonly Regex DaysValue = new(@"days=\d+", RegexOptions.CultureInvariant);
 
     private static string Checks(int organizationId) => $"/api/Compliance/checks?organizationId={organizationId}";
 
+    // Round 2 (Tester D1): two extra checks, each added with one registration and no other change. The throwaway one is
+    // in no expected-count list, which proves a new check does not break these tests.
     protected override void ConfigureTestServices(IServiceCollection services)
-        => services.AddScoped<IComplianceCheck, TestOnlyCheck>();
+    {
+        services.AddScoped<IComplianceCheck, TestOnlyCheck>();
+        services.AddScoped<IComplianceCheck, ThrowawayCheck>();
+    }
 
     [OneTimeSetUp]
     public async Task AddRowsAsync()
@@ -41,14 +47,20 @@ public sealed class ComplianceHealthTests : AccessTestFixture
     }
 
     [Test]
-    public async Task EveryCheck_IsPresent_AndCountsMatchTheSeed()
+    public async Task EveryRegisteredCheck_IsPresent_AndTheSeededOnesCountExactly()
     {
         var checks = await GetChecksAsync(TestSeed.O1.Id);
 
         var counts = checks.ToDictionary(c => c.GetProperty("key").GetString()!, c => c.GetProperty("count").GetInt32());
         var expected = ComplianceSeed.ExpectedCounts.ToDictionary(x => x.Key, x => x.Value);
         expected[TestOnlyKey] = 7;
-        Assert.That(counts, Is.EquivalentTo(expected));
+        Assert.Multiple(() =>
+        {
+            Assert.That(counts.Keys, Is.EquivalentTo(RegisteredKeys()), "one result per registered check");
+            Assert.That(counts.ContainsKey(ThrowawayKey), Is.True, "a check with no seed row still appears");
+            foreach (var (key, count) in expected)
+                Assert.That(counts.TryGetValue(key, out var actual) ? actual : -1, Is.EqualTo(count), key);
+        });
     }
 
     [Test]
@@ -108,16 +120,19 @@ public sealed class ComplianceHealthTests : AccessTestFixture
     }
 
     [Test]
-    public async Task TestOnlyCheck_AppearsInItsSortPosition()
+    public async Task ChecksComeInSortOrder_AndTheTestOnlyCheckIsInItsPlace()
     {
         var keys = (await GetChecksAsync(TestSeed.O1.Id)).Select(c => c.GetProperty("key").GetString()).ToList();
+        var expected = RegisteredKeys();
+        using var scope = Factory.Services.CreateScope();
+        var before = scope.ServiceProvider.GetServices<IComplianceCheck>().Count(c => c.SortOrder < 15);
 
-        Assert.That(keys, Is.EqualTo(new[]
+        Assert.Multiple(() =>
         {
-            "employees-without-manager", TestOnlyKey, "documents-expiring-soon", "documents-expired", "leave-accrual-missed",
-            "leave-requests-waiting", "employees-without-login", "employees-login-disabled", "onboarding-tasks-overdue",
-            "leave-adjustments-reciprocal", "leave-adjustments-many", "leave-adjustments-large",
-        }));
+            Assert.That(keys, Is.EqualTo(expected), "the registered checks by sort order");
+            Assert.That(keys.IndexOf(TestOnlyKey), Is.EqualTo(before), "after every check sorted before 15");
+            Assert.That(keys.Last(), Is.EqualTo(ThrowawayKey), "sort order 999 is last");
+        });
     }
 
     [Test]
@@ -198,6 +213,13 @@ public sealed class ComplianceHealthTests : AccessTestFixture
         }
     }
 
+    /// <summary>The keys of every check registered in this host, by sort order.</summary>
+    private List<string> RegisteredKeys()
+    {
+        using var scope = Factory.Services.CreateScope();
+        return scope.ServiceProvider.GetServices<IComplianceCheck>().OrderBy(c => c.SortOrder).Select(c => c.Key).ToList();
+    }
+
     private async Task<List<JsonElement>> GetChecksAsync(int organizationId)
     {
         var json = await GetJsonAsync(Checks(organizationId));
@@ -208,6 +230,24 @@ public sealed class ComplianceHealthTests : AccessTestFixture
     {
         var body = await ExpectStatusAsync(TestUsers.Admin, HttpMethod.Get, path, HttpStatusCode.OK);
         return ParseJson(body, TestUsers.Admin, HttpMethod.Get, path);
+    }
+
+    /// <summary>Round 2 (D1): a throwaway check with no seed row and no expected count, added with one registration.</summary>
+    private sealed class ThrowawayCheck : IComplianceCheck
+    {
+        public string Key => ThrowawayKey;
+
+        public int SortOrder => 999;
+
+        public ComplianceSeverity Severity => ComplianceSeverity.Notice;
+
+        public string Area => "People";
+
+        public ComplianceCheckText Describe(ComplianceCheckContext context)
+            => new("Throwaway check", "This check proves a new check needs no test edits.", "/compliance", "Open the throwaway page");
+
+        public Task<ComplianceCheckOutcome> RunAsync(ComplianceCheckContext context, CancellationToken cancellationToken)
+            => Task.FromResult(new ComplianceCheckOutcome(0, ComplianceText.Count(0, "thing", "things"), Describe(context)));
     }
 
     /// <summary>AC-53: a check that exists only in this test host, added with one registration.</summary>

@@ -29,6 +29,25 @@ public sealed class ComplianceQueryBudgetSqlServerTests : SqlServerTestFixture
 
     private CommandCountingInterceptor Counter => _counter ?? throw new InvalidOperationException("The counter was not created.");
 
+    /// <summary>The §10 budget for the checks this seed knows. A check not listed here may use one query (round 2, D1).</summary>
+    private static readonly IReadOnlyDictionary<string, int> Budgets = new Dictionary<string, int>
+    {
+        ["leave-accrual-missed"] = 2,
+    };
+
+    /// <summary>The checks this seed gives something to count (each ten times more at 10×). Others are only budget-checked.</summary>
+    private static readonly HashSet<string> Seeded =
+    [
+        "employees-without-manager", "documents-expiring-soon", "documents-expired", "leave-accrual-missed",
+        "leave-requests-waiting", "employees-without-login", "employees-login-disabled", "onboarding-tasks-overdue",
+        "leave-adjustments-reciprocal", "leave-adjustments-many", "leave-adjustments-large",
+    ];
+
+    // Round 2 (Tester D1): a throwaway check registered in this test host only, in no list above, proves a new check
+    // needs no edit here.
+    protected override void ConfigureTestServices(IServiceCollection services)
+        => services.AddScoped<IComplianceCheck, ThrowawayCheck>();
+
     protected override IReadOnlyList<IInterceptor> CreateAppInterceptors(string appConnectionString)
     {
         _counter = new CommandCountingInterceptor();
@@ -53,12 +72,14 @@ public sealed class ComplianceQueryBudgetSqlServerTests : SqlServerTestFixture
         Assert.Multiple(() =>
         {
             Assert.That(small.Keys, Is.EquivalentTo(large.Keys));
-            Assert.That(small, Has.Count.EqualTo(11));
+            Assert.That(small.ContainsKey(ThrowawayCheck.CheckKey), Is.True, "the throwaway check ran too");
             foreach (var (key, result) in small)
             {
-                var budget = key == "leave-accrual-missed" ? 2 : 1;
+                var budget = Budgets.GetValueOrDefault(key, 1);
                 Assert.That(large[key].Commands, Is.EqualTo(result.Commands), $"{key}: the commands grew with the data. {report}");
                 Assert.That(result.Commands, Is.LessThanOrEqualTo(budget), $"{key}: over the §10 budget. {report}");
+                if (!Seeded.Contains(key))
+                    continue;
                 Assert.That(result.Count, Is.GreaterThan(0), $"{key}: the seed should give it something to count. {report}");
                 Assert.That(large[key].Count, Is.EqualTo(result.Count * 10), $"{key}: the count should scale with the seed. {report}");
             }
@@ -68,15 +89,21 @@ public sealed class ComplianceQueryBudgetSqlServerTests : SqlServerTestFixture
     [Test]
     public async Task S2_AuditView_SendsTheSameCommandsForAPageOf3AndOf30()
     {
+        var empty = await CountAuditRequestAsync(3, "&kind=void&employeeSearch=nobody-matches", expectReversal: false);
         var three = await CountAuditRequestAsync(3);
         var thirty = await CountAuditRequestAsync(30);
-        TestContext.Progress.WriteLine($"Audit view: {three.Commands} commands for {three.Rows} rows, {thirty.Commands} for {thirty.Rows} rows.");
+        TestContext.Progress.WriteLine(
+            $"Audit view: {empty.Commands} commands for no rows, {three.Commands} for {three.Rows} rows, {thirty.Commands} for {thirty.Rows} rows.");
 
         Assert.Multiple(() =>
         {
+            Assert.That(empty.Rows, Is.EqualTo(0));
             Assert.That(three.Rows, Is.EqualTo(3));
             Assert.That(thirty.Rows, Is.EqualTo(30));
             Assert.That(thirty.Commands, Is.EqualTo(three.Commands));
+            // Round 2 (Tester O1): an empty page runs the organisation check, 2 counts and 2 page queries (5); a page with
+            // rows adds at most the people's names and the reversed entries' dates, so at most 7 database round trips.
+            Assert.That(three.Commands - empty.Commands, Is.LessThanOrEqualTo(2), "names and reversed dates only");
         });
     }
 
@@ -97,17 +124,18 @@ public sealed class ComplianceQueryBudgetSqlServerTests : SqlServerTestFixture
         return results;
     }
 
-    private async Task<(int Commands, int Rows)> CountAuditRequestAsync(int pageSize)
+    private async Task<(int Commands, int Rows)> CountAuditRequestAsync(int pageSize, string extra = "", bool expectReversal = true)
     {
         using var client = Factory.CreateClientAs(TestUsers.Admin);
         Counter.Reset();
-        using var response = await client.GetAsync($"/api/Compliance/leave-changes?organizationId={_large.Id}&pageSize={pageSize}");
+        using var response = await client.GetAsync($"/api/Compliance/leave-changes?organizationId={_large.Id}&pageSize={pageSize}{extra}");
         var commands = Counter.Count;
         var body = await response.Content.ReadAsStringAsync();
         Assert.That(response.StatusCode, Is.EqualTo(HttpStatusCode.OK), body);
         using var json = JsonDocument.Parse(body);
         var items = json.RootElement.GetProperty("items");
-        Assert.That(items.EnumerateArray().Any(x => x.GetProperty("kindLabel").GetString() == "Reversal"), Is.True, "the page holds a reversal");
+        if (expectReversal)
+            Assert.That(items.EnumerateArray().Any(x => x.GetProperty("kindLabel").GetString() == "Reversal"), Is.True, "the page holds a reversal");
         return (commands, items.GetArrayLength());
     }
 
@@ -359,4 +387,24 @@ public sealed class ComplianceQueryBudgetSqlServerTests : SqlServerTestFixture
         RecordedByUserId = userId,
         Reason = "B20 seed: a manual change for the budget check.",
     };
+
+    /// <summary>Round 2 (D1): a throwaway check that exists only in this test host.</summary>
+    private sealed class ThrowawayCheck : IComplianceCheck
+    {
+        public const string CheckKey = "throwaway-budget-check";
+
+        public string Key => CheckKey;
+
+        public int SortOrder => 999;
+
+        public ComplianceSeverity Severity => ComplianceSeverity.Notice;
+
+        public string Area => "People";
+
+        public ComplianceCheckText Describe(ComplianceCheckContext context)
+            => new("Throwaway check", "This check proves a new check needs no test edits.", "/compliance", "Open the page");
+
+        public Task<ComplianceCheckOutcome> RunAsync(ComplianceCheckContext context, CancellationToken cancellationToken)
+            => Task.FromResult(new ComplianceCheckOutcome(0, ComplianceText.Count(0, "thing", "things"), Describe(context)));
+    }
 }
