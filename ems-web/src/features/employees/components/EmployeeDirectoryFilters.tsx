@@ -70,6 +70,8 @@ export function EmployeeDirectoryFilters({
       chips.push(`Site: ${s?.siteName ?? query.siteId}`);
     }
     if (query.loginLinkStatus) chips.push(`Login: ${query.loginLinkStatus.replace("_", " ")}`);
+    if (query.managerStatus === "none") chips.push("No manager");
+    if (query.scope === "current") chips.push("Current employees only");
     if (query.isArchived) chips.push("Archive view");
     return chips;
   }, [query, departments, jobPositions, managers, sites]);
@@ -121,7 +123,7 @@ export function EmployeeDirectoryFilters({
           <FilterSelect
             label="Manager"
             value={query.managerId ?? ""}
-            onChange={(v) => onChange({ managerId: v === "" ? null : Number(v), page: 1 })}
+            onChange={(v) => onChange({ managerId: v === "" ? null : Number(v), managerStatus: null, page: 1 })}
             options={[
               { value: "", label: "All managers" },
               ...managers.map((m) => ({
@@ -152,7 +154,7 @@ export function EmployeeDirectoryFilters({
               { value: "", label: "Any login status" },
               { value: "linked", label: "Linked (active)" },
               { value: "not_linked", label: "Not linked" },
-              { value: "disabled", label: "Linked (disabled)" },
+              { value: "disabled", label: "Linked (disabled or missing)" },
             ]}
           />
         </div>
@@ -218,5 +220,7 @@ export const defaultDirectoryQuery = (organizationId: number): EmployeeDirectory
   managerId: null,
   siteId: null,
   loginLinkStatus: null,
+  managerStatus: null,
+  scope: null,
   search: "",
 });

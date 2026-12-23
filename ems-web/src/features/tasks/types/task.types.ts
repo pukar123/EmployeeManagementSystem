@@ -40,6 +40,9 @@ export type TaskQueryParams = {
   assignedByUserId?: number | null;
   rangeStartUtc?: string | null;
   rangeEndUtc?: string | null;
+  /** B20: the compliance check's Fix link (overdue onboarding tasks of current employees). Needs `organizationId`. */
+  overdueOnboardingOnly?: boolean;
+  organizationId?: number | null;
 };
 
 export type UpdateTaskStatusRequest = {

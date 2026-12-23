@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useCreateActionParam } from "@/features/command-palette/hooks/useCreateActionParam";
+import { parseEmployeeUrlFilters } from "@/features/compliance/utils/fixLinkFilters";
 import { useDepartments } from "@/features/departments/hooks";
 import { useJobPositions } from "@/features/job-positions/hooks";
 import { useSites } from "@/features/sites/hooks";
@@ -27,15 +29,21 @@ export function EmployeesSection() {
   const queryClient = useQueryClient();
   const { organizationId } = useOrganizationContext();
   const { capabilities, isLoading: capabilitiesLoading } = useEmployeeCapabilities();
-  // Null until the user changes a filter; until then the directory uses the default filters for the organisation
-  // (derived below, so no effect is needed to seed them).
+  const searchParams = useSearchParams();
+  // B20: a compliance Fix link opens the list with its named filters (manager=none, login=..., scope=current).
+  // Unknown values are ignored, so the list is the normal one.
+  const urlFilters = useMemo(() => parseEmployeeUrlFilters(searchParams), [searchParams]);
+  // Null until the user changes a filter; until then the directory uses the default filters for the organisation and
+  // the URL's named filters (derived below, so no effect is needed to seed them).
   const [filterState, setFilterState] = useState<EmployeeDirectoryQuery | null>(null);
+
+  const initialQuery = (orgId: number): EmployeeDirectoryQuery => ({ ...defaultDirectoryQuery(orgId), ...urlFilters });
 
   const directoryQuery = useMemo(() => {
     if (!organizationId) return null;
-    const base = filterState ?? defaultDirectoryQuery(organizationId);
+    const base = filterState ?? { ...defaultDirectoryQuery(organizationId), ...urlFilters };
     return { ...base, organizationId };
-  }, [organizationId, filterState]);
+  }, [organizationId, filterState, urlFilters]);
   const [createOpen, setCreateOpen] = useState(false);
   const createCloseGuardRef = useRef<(() => boolean) | null>(null);
 
@@ -67,7 +75,7 @@ export function EmployeesSection() {
   const updateQuery = (patch: Partial<EmployeeDirectoryQuery>) => {
     setFilterState((prev) => {
       if (!organizationId) return prev;
-      const base = prev ?? defaultDirectoryQuery(organizationId);
+      const base = prev ?? initialQuery(organizationId);
       return { ...base, ...patch };
     });
   };

@@ -32,6 +32,14 @@ public sealed class LeaveChangeAuditServiceTests
     [SetUp]
     public void Seed()
     {
+        // NUnit runs every test on one instance of the class, so each test starts from empty lists.
+        _entries.Clear();
+        _runs.Clear();
+        _employees.Clear();
+        _leaveTypes.Clear();
+        _gatewayCalls.Clear();
+        _logger.Messages.Clear();
+
         _annual = NewLeaveType(1, "Annual leave");
         var otherType = NewLeaveType(2, "Annual leave", organizationId: OtherOrg);
         _leaveTypes.AddRange([_annual, otherType]);

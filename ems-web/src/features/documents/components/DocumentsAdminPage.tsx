@@ -1,7 +1,10 @@
 "use client";
 
 import { useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { toast } from "sonner";
+import { parseDocumentUrlFilters } from "@/features/compliance/utils/fixLinkFilters";
+import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { Button } from "@/shared/components/Button";
 import { Spinner } from "@/shared/components/Spinner";
 import {
@@ -32,9 +35,16 @@ export function DocumentsAdminPage() {
   const [pageSize, setPageSize] = useState(DEFAULT_DOCUMENT_PAGE_SIZE);
   const [documentTypeId, setDocumentTypeId] = useState<number | null>(null);
   const [downloadBusyId, setDownloadBusyId] = useState<number | null>(null);
+  const { organizationId } = useOrganizationContext();
+  const searchParams = useSearchParams();
+  // B20: a compliance Fix link opens the list with ?expiry=soon or ?expiry=expired (anything else is ignored).
+  const [expiryStatus, setExpiryStatus] = useState(() => parseDocumentUrlFilters(searchParams).expiryStatus);
 
   const typesQuery = useDocumentTypes(access.canManageAll);
-  const documentsQuery = useAllDocuments({ page, pageSize, documentTypeId }, access.canManageAll);
+  const documentsQuery = useAllDocuments(
+    { page, pageSize, documentTypeId, expiryStatus, organizationId },
+    access.canManageAll && (expiryStatus == null || organizationId != null),
+  );
 
   if (access.isLoading) {
     return (
@@ -94,6 +104,25 @@ export function DocumentsAdminPage() {
           ))}
         </select>
       </label>
+
+      {expiryStatus ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-foreground">
+            {expiryStatus === "soon" ? "Expiring soon (current employees)" : "Expired (current employees)"}
+          </span>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setExpiryStatus(null);
+              setPage(1);
+            }}
+          >
+            Show every document
+          </Button>
+        </div>
+      ) : null}
 
       {documentsQuery.isLoading ? (
         <div className="flex justify-center py-12">

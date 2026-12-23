@@ -20,6 +20,16 @@ public sealed class LeaveAccrualMissedCheckTests
     private readonly List<LeaveAccrualRun> _runs = [];
     private int _nextId = 1;
 
+    /// <summary>NUnit runs every test on one instance of the class, so each test starts from empty lists.</summary>
+    [SetUp]
+    public void Reset()
+    {
+        _types.Clear();
+        _rules.Clear();
+        _runs.Clear();
+        _nextId = 1;
+    }
+
     [Test]
     public async Task C3Seed_CountsThree()
     {

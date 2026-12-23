@@ -6,9 +6,16 @@ import { buildEmployeeLabelMap, matchesTaskSearch } from "../utils/taskDisplay";
 
 type UseTasksControllerOptions = {
   initialViewMode?: "table" | "calendar";
+  /** B20: show only the overdue onboarding tasks the compliance check counted. */
+  overdueOnboardingOnly?: boolean;
+  organizationId?: number | null;
 };
 
-export function useTasksController({ initialViewMode = "table" }: UseTasksControllerOptions = {}) {
+export function useTasksController({
+  initialViewMode = "table",
+  overdueOnboardingOnly = false,
+  organizationId = null,
+}: UseTasksControllerOptions = {}) {
   const [search, setSearch] = useState("");
   const [viewMode, setViewMode] = useState<"table" | "calendar">(initialViewMode);
   const [filterEmployeeId, setFilterEmployeeId] = useState<number | null>(null);
@@ -21,6 +28,7 @@ export function useTasksController({ initialViewMode = "table" }: UseTasksContro
     employeeId: filterEmployeeId,
     rangeStartUtc: calendarRange?.start.toISOString() ?? null,
     rangeEndUtc: calendarRange?.end.toISOString() ?? null,
+    ...(overdueOnboardingOnly && organizationId ? { overdueOnboardingOnly: true, organizationId } : {}),
   });
 
   const tasks = useMemo(() => tasksQuery.data ?? [], [tasksQuery.data]);
