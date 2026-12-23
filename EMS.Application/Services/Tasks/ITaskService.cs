@@ -11,6 +11,8 @@ public interface ITaskService
         int? assignedByUserId = null,
         DateTime? rangeStartUtc = null,
         DateTime? rangeEndUtc = null,
+        bool overdueOnboardingOnly = false,
+        int? organizationId = null,
         CancellationToken cancellationToken = default);
     Task<TaskResponseModel?> UpdateAsync(int id, UpdateTaskRequestModel request, CancellationToken cancellationToken = default);
     Task<TaskResponseModel?> UpdateStatusAsync(int id, UpdateTaskStatusRequestModel request, CancellationToken cancellationToken = default);

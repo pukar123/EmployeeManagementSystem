@@ -30,8 +30,14 @@ public sealed class TasksController : ControllerBase
         [FromQuery] int? assignedByUserId,
         [FromQuery] DateTime? rangeStartUtc,
         [FromQuery] DateTime? rangeEndUtc,
+        [FromQuery] bool overdueOnboardingOnly,
+        [FromQuery] int? organizationId,
         CancellationToken cancellationToken)
     {
+        // B20: the compliance check's Fix link ("overdue onboarding tasks") needs the organisation.
+        if (overdueOnboardingOnly && organizationId is null)
+            return BadRequest(new { message = TaskService.OverdueOnboardingOrganizationMessage });
+
         int? effectiveEmployeeId;
         if (IsAdmin())
         {
@@ -52,7 +58,14 @@ public sealed class TasksController : ControllerBase
 
         try
         {
-            var items = await _taskService.GetAllAsync(effectiveEmployeeId, assignedByUserId, rangeStartUtc, rangeEndUtc, cancellationToken);
+            var items = await _taskService.GetAllAsync(
+                effectiveEmployeeId,
+                assignedByUserId,
+                rangeStartUtc,
+                rangeEndUtc,
+                overdueOnboardingOnly,
+                organizationId,
+                cancellationToken);
             return Ok(items);
         }
         catch (BusinessRuleException ex)

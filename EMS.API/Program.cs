@@ -5,6 +5,8 @@ using EMS.API.Options;
 using EMS.API.Services;
 using EMS.Application.Options;
 using EMS.Application.Services.Authorization;
+using EMS.Application.Services.Compliance;
+using EMS.Application.Services.Compliance.Checks;
 using EMS.Application.Services.Departments;
 using EMS.Application.Services.Documents;
 using EMS.Application.Services.Files;
@@ -213,6 +215,24 @@ try
     builder.Services.AddScoped<ILeaveBalanceExplanationService, LeaveBalanceExplanationService>();
     builder.Services.AddScoped<ILeaveAdjustmentService, LeaveAdjustmentService>();
     builder.Services.AddScoped<ILeaveRunVoidService, LeaveRunVoidService>();
+    // B20: the compliance health check. Adding a check is one new class and one line here (requirements §3).
+    builder.Services.AddOptions<ComplianceCheckOptions>()
+        .Bind(builder.Configuration.GetSection(ComplianceCheckOptions.SectionName))
+        .ValidateDataAnnotations()
+        .ValidateOnStart();
+    builder.Services.AddScoped<IComplianceCheck, EmployeesWithoutManagerCheck>();
+    builder.Services.AddScoped<IComplianceCheck, DocumentsExpiringSoonCheck>();
+    builder.Services.AddScoped<IComplianceCheck, DocumentsExpiredCheck>();
+    builder.Services.AddScoped<IComplianceCheck, LeaveAccrualMissedCheck>();
+    builder.Services.AddScoped<IComplianceCheck, LeaveRequestsWaitingCheck>();
+    builder.Services.AddScoped<IComplianceCheck, EmployeesWithoutLoginCheck>();
+    builder.Services.AddScoped<IComplianceCheck, EmployeesLoginDisabledCheck>();
+    builder.Services.AddScoped<IComplianceCheck, OnboardingTasksOverdueCheck>();
+    builder.Services.AddScoped<IComplianceCheck, LeaveAdjustmentsReciprocalCheck>();
+    builder.Services.AddScoped<IComplianceCheck, LeaveAdjustmentsManyCheck>();
+    builder.Services.AddScoped<IComplianceCheck, LeaveAdjustmentsLargeCheck>();
+    builder.Services.AddScoped<IComplianceHealthService, ComplianceHealthService>();
+    builder.Services.AddScoped<ILeaveChangeAuditService, LeaveChangeAuditService>();
     // B17: accrual catch-up dates and ledger backfill dates read the clock through TimeProvider (also used by User
     // Management), so tests can fix "today".
     builder.Services.TryAddSingleton(TimeProvider.System);

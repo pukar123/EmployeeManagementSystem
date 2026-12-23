@@ -1,11 +1,13 @@
 using EMS.Application.DTOs.Document;
 using EMS.Application.DTOs.Files;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Compliance;
 using EMS.Application.Services.Files;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Pukar.Shared;
 
 namespace EMS.Application.Services.Documents;
@@ -19,24 +21,39 @@ public sealed class DocumentService : IDocumentService
 
     public const string PageSizeMessage = "PageSize must be between 1 and 100.";
 
+    /// <summary>B20: the named expiry filters of the compliance checks' Fix links.</summary>
+    public const string ExpirySoon = "soon";
+
+    public const string ExpiryExpired = "expired";
+
+    public const string ExpiryStatusMessage = "ExpiryStatus must be soon or expired.";
+
+    public const string ExpiryOrganizationMessage = "OrganizationId is required with ExpiryStatus.";
+
     private readonly IBaseRepository<Document> _documents;
     private readonly IBaseRepository<DocumentType> _documentTypes;
     private readonly IBaseRepository<Employee> _employees;
     private readonly IBaseRepository<EmployeeDocument> _employeeDocuments;
     private readonly IDocumentAccessService _access;
+    private readonly IOptions<ComplianceCheckOptions> _complianceOptions;
+    private readonly TimeProvider _timeProvider;
 
     public DocumentService(
         IBaseRepository<Document> documents,
         IBaseRepository<DocumentType> documentTypes,
         IBaseRepository<Employee> employees,
         IBaseRepository<EmployeeDocument> employeeDocuments,
-        IDocumentAccessService access)
+        IDocumentAccessService access,
+        IOptions<ComplianceCheckOptions> complianceOptions,
+        TimeProvider timeProvider)
     {
         _documents = documents;
         _documentTypes = documentTypes;
         _employees = employees;
         _employeeDocuments = employeeDocuments;
         _access = access;
+        _complianceOptions = complianceOptions;
+        _timeProvider = timeProvider;
     }
 
     public async Task<IReadOnlyList<DocumentTypeResponseModel>> GetDocumentTypesAsync(CancellationToken cancellationToken = default)
@@ -56,6 +73,12 @@ public sealed class DocumentService : IDocumentService
         if (query.PageSize < 1 || query.PageSize > MaxPageSize)
             throw new BusinessRuleException(PageSizeMessage);
 
+        var expiry = string.IsNullOrWhiteSpace(query.ExpiryStatus) ? null : query.ExpiryStatus.Trim().ToLowerInvariant();
+        if (expiry is not null and not (ExpirySoon or ExpiryExpired))
+            throw new BusinessRuleException(ExpiryStatusMessage);
+        if (expiry is not null && query.OrganizationId is null)
+            throw new BusinessRuleException(ExpiryOrganizationMessage);
+
         // The access decision comes before any document is queried.
         if (query.EmployeeId is int requestedEmployeeId)
             await _access.EnsureCanViewEmployeeDocumentsAsync(requestedEmployeeId, cancellationToken);
@@ -67,6 +90,15 @@ public sealed class DocumentService : IDocumentService
             scoped = scoped.Where(d => d.EmployeeDocuments.Any(ed => ed.EmployeeId == eid && ed.IsActive && !ed.IsDeleted));
         if (query.DocumentTypeId is int typeId)
             scoped = scoped.Where(d => d.DocumentTypeId == typeId);
+
+        // B20: the same predicates as the compliance checks, so the list shows the documents they counted.
+        if (expiry is not null && query.OrganizationId is int organizationId)
+        {
+            var today = _timeProvider.GetUtcNow().UtcDateTime.Date;
+            scoped = expiry == ExpirySoon
+                ? scoped.Where(ComplianceRules.IsExpiringSoon(organizationId, today, _complianceOptions.Value.DocumentExpiryDays))
+                : scoped.Where(ComplianceRules.IsExpired(organizationId, today));
+        }
 
         // Count, order and page in the database; only the requested page is loaded.
         var totalCount = await scoped.CountAsync(cancellationToken);

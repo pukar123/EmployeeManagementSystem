@@ -1,3 +1,4 @@
+using EMS.Application.Services.Compliance;
 using EMS.Application.DTOs.Document;
 using EMS.Application.Services.Documents;
 using EMS.Application.UnitTests.Infrastructure;
@@ -350,7 +351,9 @@ public class DocumentServiceAccessTests
                 Types.CreateMock().Object,
                 Employees.CreateMock().Object,
                 LinksMock.Object,
-                Access.Object);
+                Access.Object,
+                Microsoft.Extensions.Options.Options.Create(new ComplianceCheckOptions()),
+                TimeProvider.System);
         }
 
         public InMemoryRepositoryMock<Document> Documents { get; }

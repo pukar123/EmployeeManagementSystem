@@ -1,5 +1,6 @@
 using EMS.Application.DTOs.Task;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Compliance;
 using EMS.Application.Services.Notifications;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
@@ -14,15 +15,21 @@ public sealed class TaskService : ITaskService
     private readonly IBaseRepository<TaskItem> _taskRepository;
     private readonly IBaseRepository<Employee> _employeeRepository;
     private readonly IEmsNotificationProducer _notificationProducer;
+    private readonly TimeProvider _timeProvider;
+
+    /// <summary>B20: <c>overdueOnboardingOnly</c> needs the organisation (a task's own organisation is optional).</summary>
+    public const string OverdueOnboardingOrganizationMessage = "organizationId is required with overdueOnboardingOnly.";
 
     public TaskService(
         IBaseRepository<TaskItem> taskRepository,
         IBaseRepository<Employee> employeeRepository,
-        IEmsNotificationProducer notificationProducer)
+        IEmsNotificationProducer notificationProducer,
+        TimeProvider timeProvider)
     {
         _taskRepository = taskRepository;
         _employeeRepository = employeeRepository;
         _notificationProducer = notificationProducer;
+        _timeProvider = timeProvider;
     }
 
     public async Task<TaskResponseModel> CreateAsync(
@@ -68,9 +75,13 @@ public sealed class TaskService : ITaskService
         int? assignedByUserId = null,
         DateTime? rangeStartUtc = null,
         DateTime? rangeEndUtc = null,
+        bool overdueOnboardingOnly = false,
+        int? organizationId = null,
         CancellationToken cancellationToken = default)
     {
         ValidateDateRange(rangeStartUtc, rangeEndUtc);
+        if (overdueOnboardingOnly && organizationId is null)
+            throw new BusinessRuleException(OverdueOnboardingOrganizationMessage);
 
         var query = _taskRepository.GetQueryable().AsNoTracking();
 
@@ -79,6 +90,10 @@ public sealed class TaskService : ITaskService
 
         if (assignedByUserId.HasValue)
             query = query.Where(t => t.AssignedByUserId == assignedByUserId.Value);
+
+        // B20: the compliance check's Fix link, with the check's own predicate.
+        if (overdueOnboardingOnly && organizationId is int orgId)
+            query = query.Where(ComplianceRules.IsOverdueOnboardingTask(orgId, _timeProvider.GetUtcNow().UtcDateTime));
 
         if (rangeStartUtc.HasValue || rangeEndUtc.HasValue)
         {
