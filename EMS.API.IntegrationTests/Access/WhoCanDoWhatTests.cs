@@ -48,6 +48,11 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
 
     private static VoidLeaveRunRequestModel VoidBody => new() { Reason = "B19 access check: run voided." };
 
+    // B20: the compliance health check and the "Manual leave changes" audit view (read-only, full admins only).
+    private static readonly string ComplianceChecksOfO1 = $"/api/Compliance/checks?organizationId={TestSeed.O1.Id}";
+    private static readonly string LeaveChangesOfO1 = $"/api/Compliance/leave-changes?organizationId={TestSeed.O1.Id}";
+    private static readonly string LeaveChangeOptionsOfO1 = $"/api/Compliance/leave-changes/options?organizationId={TestSeed.O1.Id}";
+
     /// <summary>
     /// B18: the leave roles (<see cref="LeaveAccessSeed"/>) and the explanation rows (<see cref="LeaveExplainerSeed"/>);
     /// B19: the adjustment rows (<see cref="LeaveAdjustmentSeed.AddAccessRowsAsync"/>).
@@ -58,6 +63,7 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
         await Factory.ChangeDatabaseAsync(db => LeaveAccessSeed.AddRowsAsync(db, Factory.PrivateRootPath));
         await Factory.ChangeDatabaseAsync(LeaveExplainerSeed.AddRowsAsync);
         await Factory.ChangeDatabaseAsync(LeaveAdjustmentSeed.AddAccessRowsAsync);
+        await Factory.ChangeDatabaseAsync(ComplianceSeed.AddAccessRolesAsync);
     }
 
     private static IEnumerable<TestCaseData> StatusCases()
@@ -94,6 +100,42 @@ public sealed class WhoCanDoWhatTests : AccessTestFixture
 
         foreach (var row in B19Cases())
             yield return row;
+
+        foreach (var row in B20Cases())
+            yield return row;
+    }
+
+    /// <summary>
+    /// B20 P1 to P3: the compliance checks, the audit view and its filter options are for full admins only (AdminAccess,
+    /// and the services check again). A leave admin, a document admin, an attendance admin, a role granted only the new
+    /// <c>compliance</c> menu (a menu grants nothing), a manager, an employee and a user with no role all get 403; no
+    /// token is 401. An unknown organisation is 404 for an admin and still 403 for anyone else.
+    /// </summary>
+    private static IEnumerable<TestCaseData> B20Cases()
+    {
+        var paths = new[] { ("P1", ComplianceChecksOfO1), ("P2", LeaveChangesOfO1), ("P3", LeaveChangeOptionsOfO1) };
+        var denied = new[]
+        {
+            ("leave admin", TestUsers.Unlinked(LeaveAccessSeed.LeaveOfficerRole)),
+            ("document admin", TestUsers.Unlinked(ComplianceSeed.DocumentAdminRole)),
+            ("attendance admin", TestUsers.Unlinked(ComplianceSeed.AttendanceAdminRole)),
+            ("compliance menu only", TestUsers.Unlinked(ComplianceSeed.ComplianceMenuOnlyRole)),
+            ("manager", TestUsers.Manager(TestSeed.M1)),
+            ("employee", TestUsers.Employee(TestSeed.E1)),
+            ("no role", TestUsers.NoRole),
+        };
+
+        foreach (var (id, path) in paths)
+        {
+            yield return Case($"B20 {id}", TestUsers.Admin, HttpMethod.Get, path, HttpStatusCode.OK);
+            foreach (var (label, user) in denied)
+                yield return Case($"B20 {id} {label}", user, HttpMethod.Get, path, HttpStatusCode.Forbidden);
+            yield return Case($"B20 {id} anonymous", TestUsers.Anonymous, HttpMethod.Get, path, HttpStatusCode.Unauthorized);
+
+            var unknown = path.Replace($"organizationId={TestSeed.O1.Id}", "organizationId=7999999", StringComparison.Ordinal);
+            yield return Case($"B20 {id} unknown org", TestUsers.Admin, HttpMethod.Get, unknown, HttpStatusCode.NotFound);
+            yield return Case($"B20 {id} unknown org employee", TestUsers.Employee(TestSeed.E1), HttpMethod.Get, unknown, HttpStatusCode.Forbidden);
+        }
     }
 
     /// <summary>
