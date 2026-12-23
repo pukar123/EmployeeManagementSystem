@@ -305,3 +305,18 @@
   - Cancelling whole runs is for full admins only until B33 is done; leave admins can adjust single balances. Say if you want this different.
   - Until B20 adds a report, nothing flags two leave admins adjusting each other's balances; the audit trail records every change and who made it.
   - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-24 — B20 Compliance health check, first set of checks
+- Outcome: Done (2 build rounds)
+- What changed:
+  - New admin-only health-check page with 11 plain-English checks, each with a count, a one-line reason it matters and a link to the screen that fixes it: staff with no manager (including a team lead whose own manager has left), documents expiring within 30 days and documents already expired, leave accrual not run for the last completed period, leave requests waiting more than 5 days, staff with no login and staff whose login is disabled or missing, overdue onboarding tasks, and three checks for unusual manual balance changes (two leave admins changing each other's balances, many changes by one person, large totals in a short time).
+  - New admin-only list of every manual leave change: adjustments, reversals and cancelled runs, with who did it, when, for which employee, the amount and the reason. It is never cached or logged, and signing out clears it from the browser.
+  - Adding a new check takes one new piece of code; no tests need changing.
+  - No database change.
+- Risk: High (raised from Low because the change list shows names, amounts and reasons; auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green: 1656 .NET tests and all 52 real SQL Server tests (including one proving each check's database work doesn't grow with more data); 201 frontend tests.
+- Reviewer: strengths — admin-only, never cached or logged, simple to extend. Fixed before merge: the missed team-lead case, screen-reader labels, and clearing the browser's data on sign-out. Remaining: the unusual-change checks can raise false alarms when opening balances are loaded (new task B47); a button to run accrual from the Leave Admin page (new task B48); small items added to B30, B33, B36 and B46.
+- PR: see the B20 pull request into development
+- Needs the CEO:
+  - Choices made with the recommended defaults, easy to change: the change list stays in this task; the unusual-change checks start at two leave admins changing each other's balances within 30 days, one person making 20 changes in 7 days, or more than 76 hours changed in 10 days. Unlike the original plan, a team lead whose own manager has left now counts as "no manager".
+  - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.

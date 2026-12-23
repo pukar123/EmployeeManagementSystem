@@ -61,4 +61,7 @@ export type DocumentListParams = {
   page: number;
   pageSize: number;
   documentTypeId?: number | null;
+  /** B20: the compliance checks' Fix links: "soon" or "expired", held by a current employee of `organizationId`. */
+  expiryStatus?: "soon" | "expired" | null;
+  organizationId?: number | null;
 };

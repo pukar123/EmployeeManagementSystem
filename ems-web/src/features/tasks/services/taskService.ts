@@ -10,6 +10,9 @@ export const taskService = {
       ...(query.assignedByUserId ? { assignedByUserId: query.assignedByUserId } : {}),
       ...(query.rangeStartUtc ? { rangeStartUtc: query.rangeStartUtc } : {}),
       ...(query.rangeEndUtc ? { rangeEndUtc: query.rangeEndUtc } : {}),
+      ...(query.overdueOnboardingOnly && query.organizationId
+        ? { overdueOnboardingOnly: true, organizationId: query.organizationId }
+        : {}),
     };
 
     const { data } = await emsHttpClient.get<TaskItem[]>(PATH, {

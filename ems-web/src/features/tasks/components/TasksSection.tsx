@@ -1,7 +1,10 @@
 "use client";
 
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { useCreateActionParam } from "@/features/command-palette/hooks/useCreateActionParam";
+import { parseTaskUrlFilters } from "@/features/compliance/utils/fixLinkFilters";
+import { Button } from "@/shared/components/Button";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { Spinner } from "@/shared/components/Spinner";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
@@ -21,6 +24,11 @@ type TasksSectionProps = {
 
 export function TasksSection({ initialViewMode = "table" }: TasksSectionProps) {
   const { organizationId } = useOrganizationContext();
+  const searchParams = useSearchParams();
+  // B20: the compliance check's Fix link (?filter=overdue-onboarding); anything else is ignored.
+  const [overdueOnboardingOnly, setOverdueOnboardingOnly] = useState(
+    () => parseTaskUrlFilters(searchParams).overdueOnboardingOnly,
+  );
   const inputClassName =
     "mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 dark:bg-card dark:text-foreground";
 
@@ -39,6 +47,8 @@ export function TasksSection({ initialViewMode = "table" }: TasksSectionProps) {
     employeesQuery,
   } = useTasksController({
     initialViewMode,
+    overdueOnboardingOnly,
+    organizationId,
   });
 
   const taskForm = useTaskForm({ organizationId });
@@ -83,6 +93,15 @@ export function TasksSection({ initialViewMode = "table" }: TasksSectionProps) {
         onSelectedEmployeeChange={setFilterEmployeeId}
         inputClassName={inputClassName}
       />
+
+      {overdueOnboardingOnly ? (
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="rounded-full bg-muted px-2.5 py-0.5 text-xs text-foreground">Overdue onboarding tasks</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => setOverdueOnboardingOnly(false)}>
+            Show every task
+          </Button>
+        </div>
+      ) : null}
 
       {tasksQuery.isError ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800 dark:border-red-900 dark:bg-red-950/50 dark:text-red-200">

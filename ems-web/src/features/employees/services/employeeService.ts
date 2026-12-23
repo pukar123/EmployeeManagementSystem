@@ -82,6 +82,10 @@ function toQueryParams(query: EmployeeDirectoryQuery): Record<string, string | n
 
   if (query.loginLinkStatus) params.loginLinkStatus = query.loginLinkStatus;
 
+  if (query.managerStatus) params.managerStatus = query.managerStatus;
+
+  if (query.scope) params.scope = query.scope;
+
   return params;
 
 }

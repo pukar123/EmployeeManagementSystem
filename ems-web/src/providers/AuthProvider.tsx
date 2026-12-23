@@ -1,7 +1,9 @@
 "use client";
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type ReactNode } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { authService } from "@/features/auth/services/authService";
+import { clearCachedUserData, isUserChange } from "@/shared/auth/clear-user-data";
 import type { AuthUser } from "@/shared/auth/auth-types";
 import {
   getAccessToken,
@@ -80,6 +82,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     serverReadySnapshot,
   );
   const { user, mustChangePassword } = snapshot;
+  const queryClient = useQueryClient();
+
+  // B20 round 2 (review C4): a different user (or nobody) in this tab gets an empty cache.
+  const userId = user?.id ?? null;
+  const previousUserId = useRef<number | null | undefined>(undefined);
+  useEffect(() => {
+    if (isUserChange(previousUserId.current, userId)) clearCachedUserData(queryClient);
+    previousUserId.current = userId;
+  }, [userId, queryClient]);
 
   const syncFromStorage = useCallback(() => {
     notifyAuthStorageChanged();
@@ -91,7 +102,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logout = useCallback(async () => {
     await authService.logout();
-  }, []);
+    clearCachedUserData(queryClient);
+  }, [queryClient]);
 
   const completePasswordChange = useCallback(async (currentPassword: string, newPassword: string) => {
     await authService.changePassword(currentPassword, newPassword);

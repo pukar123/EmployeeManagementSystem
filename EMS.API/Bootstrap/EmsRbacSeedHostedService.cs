@@ -52,6 +52,9 @@ public sealed class EmsRbacSeedHostedService : IHostedService
                 new MenuSeedRow("sites", "Sites", "/sites", null, 50, "mappin"),
                 new MenuSeedRow("organization", "Organization", "/organization/setup", null, 60, "settings"),
                 new MenuSeedRow("organization.onboarding", "Onboarding", "/organization/onboarding", "organization", 10, "list-todo"),
+                // B20: only the sidebar link to the compliance health check. It grants nothing: the page and its API are
+                // for full admins (AdminAccess) whatever menus a role has.
+                new MenuSeedRow("compliance", "Compliance", "/compliance", null, 65, "shield"),
                 new MenuSeedRow("user-management", "User management", "/user-management", null, 70, "shield"),
                 new MenuSeedRow("user-management.users", "Users", "/user-management/users", "user-management", 10, "users"),
                 new MenuSeedRow("user-management.roles", "Roles", "/user-management/roles", "user-management", 20, "shield"),

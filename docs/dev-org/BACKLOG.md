@@ -313,12 +313,13 @@ Acceptance:
 - Unit and integration tests cover permission, required reason and reversal.
 
 ## B20 — Compliance health check, first set of checks
-Status: Todo
-Risk: Low
+Status: Done
+Risk: High
 Areas: backend, frontend
 Depends-on: B12
 Sources: Idea 7
 Goal: Add an admin page listing plain-English checks using data EMS already holds, each with a count, a short "why this matters" note and a link to fix it. First set: employees with no manager, documents expiring within 30 days, leave accrual not run for the last completed period, leave requests pending more than 5 days, employees with no linked login, and overdue onboarding tasks. Read-only, no score.
+Done-note: 2026-12-24 feature/b20-compliance-health-check
 Acceptance:
 - (Reviewer 2026-12-23, B19) Flag unusual manual balance changes: two leave admins adjusting each other's balances, many adjustments by one person, or large totals in a short time; and give admins a simple audit view of adjustments and run voids.
 - Only admins can open the page (403 for others).
@@ -449,6 +450,7 @@ Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: EMS decides "is this user an admin" in three ways: the new named policies, `[Authorize(Roles = Admin)]` attributes (case-sensitive) and a service-level ADMIN/ADMINISTRATOR list. A user with the "Administrator" role passes some checks and fails others. Make every check use the one shared admin rule and switch the remaining attributes to named policies.
 Acceptance:
+- (Reviewer 2026-12-24, B20) The compliance page and manual-changes list use the single admin definition.
 - A single shared admin check is used by every policy, attribute and service.
 - Tests show ADMIN and ADMINISTRATOR users get the same results everywhere.
 
@@ -485,6 +487,7 @@ Depends-on: B06
 Sources: Reviewer 2026-11-22 (B06 review)
 Goal: Since B06 a role given the `leave.admin` menu counts as a leave admin, but nothing limits that person to their own organisation: they can run accrual or year reset, edit leave types and see the summary and any employee's leave across organisations. Scope leave-admin actions to the caller's linked employee's organisation (full admins keep cross-organisation access).
 Acceptance:
+- (Reviewer 2026-12-24, B20) The compliance page and the manual-changes list follow organisation scoping if more than one organisation per instance is ever allowed.
 - (Reviewer 2026-12-23, B19) Balance adjustments, manual openings and reversals, and (once opened to leave admins) run voids, are limited to the leave admin's own organisation.
 - (Reviewer 2026-12-22, B18) The balance explanation endpoint for another employee follows the same organisation scoping (leave admins see only their own organisation).
 - (Reviewer 2026-11-29) The accrual balance query also filters by organisation.
@@ -524,6 +527,7 @@ Depends-on: B07
 Sources: Reviewer 2026-11-23 (B07 review)
 Goal: Attendance work dates and the 'late' rule use UTC, so a morning check-in in Sydney is recorded on the previous day and 'late after 09:15' is measured in UTC, so effectively nobody is ever late. Store an organisation time zone (default Australia/Sydney), compute work dates, lateness and daily/period summaries in that zone, and show local times in the app.
 Acceptance:
+- (BA 2026-12-24, B20) Compliance checks ("5 days pending", "expiring within 30 days", the last completed period) use the organisation's time zone, not UTC.
 - (Reviewer 2026-12-22, B18) The balance explanation's "today" and current leave year use the organisation's time zone, not UTC.
 - (Reviewer 2026-11-29) Accrual periods use the organisation's time zone, not the UTC date.
 - A 08:30 Sydney check-in is dated that Sydney day and is on time; 09:30 is late.
@@ -647,6 +651,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-24, B20) Compliance tidy-ups: the manual-changes list SQL test also asserts the total round trips (7), not only the difference; the remaining Low notes in the B20 review.
 - (Reviewer and Tester 2026-12-23, B19) Adjustment and void tidy-ups: a SQL Server race test for a reset void against an adjustment or approval on a balance the reset never touched; the year-reset guard also checks that the ledger sum equals the stored balance; fewer duplicate audit rows (unchanged run rows on every adjustment, every balance on a reset void); the runs list makes one query per run; accessibility gaps in the adjust and void dialogs; the runs card shows a spinner to leave admins before hiding; an accrual void does not roll back BalanceAsOfUtc (documented).
 - (Reviewer and Tester 2026-12-22, B18) Balance explanation tidy-ups: a SQL Server test that runs the database-side 500-line cap and brought-forward total; the "doesn't add up" wording for managers points to a check only admins can open; the leave year change shows a spinner flash; component tests for the dialog once a DOM test set-up exists.
 - (Reviewer and Tester 2026-12-20, B17) Leave ledger tidy-ups: the backfill runs as one big transaction with an audit row per balance (batch it); entry dates come from two different clocks (use one); the migration's Down drops all ledger history (document or keep a copy); deleting an organisation gives a 500 (already the case before B17); accepting a flagged balance whose amount is already fully explained by entries writes no Opening entry, so the year reset keeps refusing — clear the flag in that case and add a test; add a test for the no-tracking ledger read.
@@ -658,3 +663,27 @@ Acceptance:
 - A unit test covers the same-origin token refresh.
 - The admin-password refusal lists every rule that failed.
 - EMS.Domain no longer references the user-secrets package; dotnet ef still works as documented (CI no-connect step stays green).
+
+## B47 — Sharpen the unusual balance-change checks
+Status: Todo
+Risk: Medium
+Areas: backend, frontend
+Depends-on: B20
+Sources: Reviewer 2026-12-24 (B20 review, C2 and C3)
+Goal: The "many changes" and "large total" checks add up every change a person made across all staff, including opening balances, so loading opening balances at go-live raises a warning. Count per employee (or per recorder per employee), leave out manual openings, and make each check's fix link open the manual-changes list filtered to the flagged rows.
+Acceptance:
+- A go-live batch of opening balances raises no unusual-change warning.
+- Many adjustments to one employee by one person, or a large total for one employee in a short time, still raise it, with tests at each threshold.
+- The fix link opens the manual-changes list filtered to the flagged person, employee and dates.
+
+## B48 — Run accrual and the year reset from the Leave Admin page
+Status: Todo
+Risk: High
+Areas: frontend, backend
+Depends-on: B19, B20
+Sources: BA 2026-12-24 (B20, N8)
+Goal: Accrual runs and the year reset can only be started through the API today, so the compliance check "accrual not run for the last completed period" can only send admins to the Leave Admin page. Add buttons there to preview and run accrual for a period and the year reset, with the same rules and confirmations as the API.
+Acceptance:
+- Full admins can preview and run accrual for a period and the year reset from the Leave Admin page; others don't see the buttons and get 403 from the API.
+- The run shows what changed and links to the "Why this balance?" view.
+- The compliance check's fix link opens this screen.

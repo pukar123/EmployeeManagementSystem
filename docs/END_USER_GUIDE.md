@@ -463,6 +463,12 @@ Leave admins see **Adjust** next to each balance on an employee's **Leave** tab,
 
 Full admins also see **Accrual and year-reset runs** on the Leave Admin page. **Void** shows what it would undo (entries, employees, balances that would go below zero), then reverses every entry of the run so the period or leave year can be run again. An accrual can't be voided once its leave year has been reset (void the reset first), and a year reset can't be voided once anything has happened since (correct balances with adjustments instead).
 
+
+### Compliance health check (B20)
+
+Full admins see **Compliance** in the sidebar (`/compliance`). It lists plain-English checks on the data EMS already holds: employees with no manager, documents expiring within 30 days or already expired, leave types not accrued for the last completed period, leave requests waiting more than 5 days, employees with no login or a disabled or missing login, overdue onboarding tasks, and three checks on manual leave changes (two people adding leave to each other's balances, 20 or more changes by one person in 30 days, and large changes within 7 days). Each check shows a count, one sentence on why it matters and a button that opens the screen to fix it with the same items listed. There is no score. **Check again** works the counts out afresh. The numbers come from the `ComplianceChecks` settings ([compliance check settings](compliance-checks.md)).
+
+**Manual leave changes** (`/compliance/leave-changes`, also full admins only) lists every opening balance, adjustment, reversal and voided run, newest first, with who made it, whose balance, the amount and the full reason. Filter by dates (at most 366 days, in UTC), type, leave type, who made it or the employee. It is read-only and shows the newest 1,000 changes; narrow the dates to see older ones.
 ---
 
 ## 14. Tasks

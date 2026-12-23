@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using EMS.Application.DTOs.Employee;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Compliance;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
@@ -14,6 +15,12 @@ public sealed class EmployeeDirectoryService : IEmployeeDirectoryService
 {
     private const int MaxPageSize = 100;
     private const int MaxExportRows = 10_000;
+
+    /// <summary>B20: <see cref="EmployeeDirectoryQueryModel.ManagerStatus"/> value for "no current manager".</summary>
+    public const string ManagerStatusNone = "none";
+
+    /// <summary>B20: <see cref="EmployeeDirectoryQueryModel.Scope"/> value for current employees only.</summary>
+    public const string ScopeCurrent = "current";
 
     private readonly IBaseRepository<Employee> _employees;
     private readonly IEmployeeUserManagementGateway _gateway;
@@ -168,7 +175,8 @@ public sealed class EmployeeDirectoryService : IEmployeeDirectoryService
         return loginLinkStatus.Trim().ToLowerInvariant() switch
         {
             "linked" => items.Where(x => x.HasLinkedLogin && x.LinkedLoginIsActive == true).ToList(),
-            "disabled" => items.Where(x => x.HasLinkedLogin && x.LinkedLoginIsActive == false).ToList(),
+            // B20 (N9): a login that cannot be found counts as disabled, the same as the compliance check.
+            "disabled" => items.Where(x => x.HasLinkedLogin && x.LinkedLoginIsActive != true).ToList(),
             "not_linked" => items.Where(x => !x.HasLinkedLogin).ToList(),
             _ => items,
         };
@@ -212,7 +220,14 @@ public sealed class EmployeeDirectoryService : IEmployeeDirectoryService
 
         var loginStatus = query.LoginLinkStatus?.Trim().ToLowerInvariant();
         if (loginStatus == "not_linked")
-            q = q.Where(e => e.ExternalIdentityKey == null);
+            q = q.Where(e => string.IsNullOrWhiteSpace(e.ExternalIdentityKey));
+
+        // B20: the compliance checks' Fix links. Applied after the IsArchived filter, with the checks' own predicates.
+        if (query.ManagerStatus == ManagerStatusNone)
+            q = q.Where(ComplianceRules.HasNoCurrentManager(query.OrganizationId));
+
+        if (query.Scope == ScopeCurrent)
+            q = q.Where(ComplianceRules.IsCurrentEmployee(query.OrganizationId));
 
         return q;
     }
@@ -361,6 +376,17 @@ public sealed class EmployeeDirectoryService : IEmployeeDirectoryService
         {
             throw new BusinessRuleException("LoginLinkStatus must be linked, not_linked, or disabled.");
         }
+
+        query.ManagerStatus = string.IsNullOrWhiteSpace(query.ManagerStatus) ? null : query.ManagerStatus.Trim().ToLowerInvariant();
+        if (query.ManagerStatus is not null and not ManagerStatusNone)
+            throw new BusinessRuleException("ManagerStatus must be none.");
+
+        if (query.ManagerStatus is not null && query.ManagerId.HasValue)
+            throw new BusinessRuleException("ManagerStatus cannot be combined with ManagerId.");
+
+        query.Scope = string.IsNullOrWhiteSpace(query.Scope) ? null : query.Scope.Trim().ToLowerInvariant();
+        if (query.Scope is not null and not ScopeCurrent)
+            throw new BusinessRuleException("Scope must be current.");
 
         return query;
     }

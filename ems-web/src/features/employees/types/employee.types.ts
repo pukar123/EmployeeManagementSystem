@@ -178,6 +178,10 @@ export type EmployeeDirectoryQuery = {
   managerId?: number | null;
   siteId?: number | null;
   loginLinkStatus?: "linked" | "not_linked" | "disabled" | null;
+  /** B20: "none" lists the employees the compliance check counts as having no current manager. */
+  managerStatus?: "none" | null;
+  /** B20: "current" lists only Active and Preboarding employees, as the compliance checks count them. */
+  scope?: "current" | null;
   isArchived?: boolean;
   sortBy?: string;
   sortDirection?: "asc" | "desc";

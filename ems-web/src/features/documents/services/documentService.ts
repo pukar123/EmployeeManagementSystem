@@ -12,9 +12,13 @@ import { downloadDocumentFile } from "../utils/document-download";
 
 const PATH = "/api/Documents";
 
-function toQueryParams(params: DocumentListParams): Record<string, number> {
-  const query: Record<string, number> = { page: params.page, pageSize: params.pageSize };
+function toQueryParams(params: DocumentListParams): Record<string, number | string> {
+  const query: Record<string, number | string> = { page: params.page, pageSize: params.pageSize };
   if (params.documentTypeId != null && params.documentTypeId > 0) query.documentTypeId = params.documentTypeId;
+  if (params.expiryStatus && params.organizationId != null && params.organizationId > 0) {
+    query.expiryStatus = params.expiryStatus;
+    query.organizationId = params.organizationId;
+  }
   return query;
 }
 
