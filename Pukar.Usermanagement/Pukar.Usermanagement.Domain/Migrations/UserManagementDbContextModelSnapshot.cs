@@ -18,7 +18,7 @@ namespace Pukar.Usermanagement.Domain.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("um")
-                .HasAnnotation("ProductVersion", "9.0.4")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);

@@ -272,7 +272,7 @@ public sealed class EmsApiFactory : WebApplicationFactory<Program>
 
     private static void RemoveDatabaseRegistrations(IServiceCollection services)
     {
-        // Both the options and EF Core 9's options-configuration registrations must go, or EF Core
+        // Both the options and EF Core's options-configuration registrations (added in EF Core 9) must go, or EF Core
         // reports that two database providers are registered.
         services.RemoveAll<DbContextOptions<AppDbContext>>();
         services.RemoveAll<IDbContextOptionsConfiguration<AppDbContext>>();

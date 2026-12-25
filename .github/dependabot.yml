@@ -45,9 +45,9 @@ updates:
     commit-message:
       prefix: "deps(api)"
     groups:
-      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 9.
+      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 10.
       dotnet-platform:
-        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*"]
+        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*", "Microsoft.Bcl.Cryptography"]
       identity-model:
         patterns: ["Microsoft.IdentityModel*", "System.IdentityModel*"]
       test-tools:
@@ -56,12 +56,14 @@ updates:
         update-types: [minor, patch]
         patterns: ["*"]
     ignore:
-      # Moving to .NET 10 is its own task, not a Dependabot pull request.
+      # Moving to .NET 11 is its own task, not a Dependabot pull request.
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.AspNetCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Extensions*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.Cryptography"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions
@@ -93,7 +95,7 @@ updates:
       base-images:
         patterns: ["*"]
     ignore:
-      # Runtime majors (.NET 10, Node majors) are deliberate decisions.
+      # Runtime majors (.NET 11, Node majors) are deliberate decisions.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 

@@ -320,3 +320,20 @@
 - Needs the CEO:
   - Choices made with the recommended defaults, easy to change: the change list stays in this task; the unusual-change checks start at two leave admins changing each other's balances within 30 days, one person making 20 changes in 7 days, or more than 76 hours changed in 10 days. Unlike the original plan, a team lead whose own manager has left now counts as "no manager".
   - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, consider moving B22 (Node and test tools) up, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-26 — B21 Upgrade from .NET 9 to .NET 10 (LTS)
+- Outcome: Done (2 build rounds). The 24 Dec run stalled overnight waiting for a web-search permission nobody could answer; it was restarted on 25 Dec with the research done by the delivery manager. Future runs do their own research so this can't happen again.
+- What changed:
+  - All 20 projects now run on .NET 10, which Microsoft supports until November 2028 (.NET 9 stopped getting security fixes in November 2026). All Microsoft packages moved to the same .NET 10 version, and a new test keeps them in step.
+  - The Docker images now use .NET 10 on Ubuntu, still without administrator rights (the stand-alone sign-in service image too), and EMS shuts down cleanly when Docker stops it.
+  - A settings file in the project fixes the .NET version, so your computer builds EMS the same way GitHub does even if a newer .NET is installed.
+  - Package security: the scan now reports no known security problems in any package EMS uses (compression, email and sign-in packages updated).
+  - The Docker image check now only fails if a locked image can no longer be downloaded, not every time Microsoft rebuilds it.
+  - No database change.
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green: 1664 .NET tests and all 52 real SQL Server tests; 201 frontend tests; migrations unchanged and up to date.
+- Reviewer: strengths — nothing left on .NET 9, versions locked together, every .NET 10 change proved in the checks. Four problems were fixed before merge (false alarms on the image check, sign-in packages out of step, no project-wide .NET version setting, two packages with known problems). Remaining: small tidy-ups added to B24 and B46.
+- PR: see the B21 pull request into development
+- Needs the CEO:
+  - Install the .NET 10 SDK on your computer (any 10.0 version from 10.0.100 up); EMS won't build with .NET 9 any more.
+  - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, delete the probe/* branches, pause the old "EMS daily build" scheduled task.

@@ -1,5 +1,6 @@
 using EMS.API.DesignTime;
 using EMS.Domain.Database;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration.UserSecrets;
 
@@ -64,9 +65,25 @@ public sealed class DesignTimeFactoryTests
         using var app = new AppDbContextFactory().CreateDbContext([]);
         using var um = new UserManagementDesignTimeDbContextFactory().CreateDbContext([]);
 
-        Assert.That(app.Database.GetConnectionString(), Is.EqualTo(AppDbContextFactory.PlaceholderConnectionString));
-        Assert.That(um.Database.GetConnectionString(), Is.EqualTo(UserManagementDesignTimeDbContextFactory.PlaceholderConnectionString));
+        // B21: EF Core 10 rewrites the connection string (keyword names, an added Application Name), so the server,
+        // database and certificate setting are compared, not the whole string.
+        AssertSameTarget(app.Database.GetConnectionString(), AppDbContextFactory.PlaceholderConnectionString);
+        AssertSameTarget(um.Database.GetConnectionString(), UserManagementDesignTimeDbContextFactory.PlaceholderConnectionString);
+        Assert.That(app.Database.GetConnectionString(), Does.Not.Contain("Password"));
+        Assert.That(um.Database.GetConnectionString(), Does.Not.Contain("Password"));
         Assert.That(AppDbContextFactory.PlaceholderConnectionString, Does.Not.Contain("Password"));
         Assert.That(UserManagementDesignTimeDbContextFactory.PlaceholderConnectionString, Does.Not.Contain("Password"));
+    }
+
+    private static void AssertSameTarget(string? actual, string expected)
+    {
+        var actualBuilder = new SqlConnectionStringBuilder(actual);
+        var expectedBuilder = new SqlConnectionStringBuilder(expected);
+        Assert.Multiple(() =>
+        {
+            Assert.That(actualBuilder.DataSource, Is.EqualTo(expectedBuilder.DataSource));
+            Assert.That(actualBuilder.InitialCatalog, Is.EqualTo(expectedBuilder.InitialCatalog));
+            Assert.That(actualBuilder.TrustServerCertificate, Is.EqualTo(expectedBuilder.TrustServerCertificate));
+        });
     }
 }
