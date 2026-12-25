@@ -81,14 +81,17 @@ jobs:
       # B21: obsoletion warnings (CS0618, SYSLIB, ASPDEPR, EF) are listed as a notice, so new ones are seen.
       - name: Build
         run: |
-          set -o pipefail
-          dotnet build EmployeeManagementSystem.sln --configuration Release --no-restore | tee "$RUNNER_TEMP/build.log"
-          obsolete=$(grep -o -E 'warning (CS0618|CS0612|SYSLIB[0-9]+|ASPDEPR[0-9]+|EF[0-9]+): [^[]*\[' "$RUNNER_TEMP/build.log" | sed 's/ \[$//' | sort -u)
-          count=$(grep -c -E 'warning [A-Z]+[0-9]+' "$RUNNER_TEMP/build.log" || true)
+          set +e
+          dotnet build EmployeeManagementSystem.sln --configuration Release --no-restore > "$RUNNER_TEMP/build.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/build.log"
+          if [ $status -ne 0 ]; then exit $status; fi
+          obsolete=$(grep -o -E 'warning (CS0618|CS0612|SYSLIB[0-9]+|ASPDEPR[0-9]+|EF[0-9]+): [^[]*' "$RUNNER_TEMP/build.log" | sort -u)
+          compiler=$(grep -o -E 'warning (CS|CA|IDE|SYSLIB|ASP|EF)[A-Z]*[0-9]+' "$RUNNER_TEMP/build.log" | sort | uniq -c | sed -E 's/^ +//' | tr '\n' ';')
           if [ -n "$obsolete" ]; then
             echo "::warning title=Obsoletion warnings::${obsolete//$'\n'/'%0A'}"
           else
-            echo "::notice title=Build warnings::No obsoletion warnings (CS0618, CS0612, SYSLIB, ASPDEPR, EF). $count warning lines in all."
+            echo "::notice title=Build warnings::No obsoletion warnings (CS0618, CS0612, SYSLIB, ASPDEPR, EF). Compiler and analyser warnings: ${compiler:-none}."
           fi
 
       # B21: GenRsaKey is in neither solution, so it is built on its own.

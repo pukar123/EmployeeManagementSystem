@@ -47,7 +47,7 @@ updates:
     groups:
       # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 10.
       dotnet-platform:
-        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*"]
+        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*", "Microsoft.Bcl.Cryptography"]
       identity-model:
         patterns: ["Microsoft.IdentityModel*", "System.IdentityModel*"]
       test-tools:
@@ -62,6 +62,8 @@ updates:
       - dependency-name: "Microsoft.AspNetCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Extensions*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "Microsoft.Bcl.Cryptography"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions

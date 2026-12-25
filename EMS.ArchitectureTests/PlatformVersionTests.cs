@@ -5,7 +5,7 @@ namespace EMS.ArchitectureTests;
 
 /// <summary>
 /// B21 static checks: every project targets the same .NET version, the EF Core, ASP.NET Core and
-/// Microsoft.Extensions packages move together on one version, the CI dotnet-ef tool and both model snapshots use
+/// Microsoft.Extensions packages (and the Microsoft.Bcl.Cryptography pin) move together on one version, the CI dotnet-ef tool and both model snapshots use
 /// that version (B24's "the SDK, EF packages and tool manifest move together"), and both .NET Dockerfiles use the
 /// same .NET images, pinned by digest.
 /// </summary>
@@ -17,7 +17,7 @@ public sealed class PlatformVersionTests
     private static readonly string RepoRoot =
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
 
-    private static readonly Regex PlatformPackage = new(@"^Microsoft\.(EntityFrameworkCore|AspNetCore|Extensions)(\.|$)");
+    private static readonly Regex PlatformPackage = new(@"^Microsoft\.((EntityFrameworkCore|AspNetCore|Extensions)(\.|$)|Bcl\.Cryptography$)");
     private static readonly Regex EfToolInstall = new(@"dotnet tool install --global dotnet-ef --version (?<version>\S+)");
     private static readonly Regex EfToolStepName = new(@"(?m)^\s*- name: Install dotnet-ef (?<version>\S+)\s*$");
     private static readonly Regex SnapshotProductVersion = new(@"HasAnnotation\(""ProductVersion"", ""(?<version>[^""]+)""\)");
@@ -88,7 +88,7 @@ public sealed class PlatformVersionTests
             .Select(g => $"{g.Key}: {string.Join(", ", g.Select(r => $"{r.Package} ({r.Project})"))}")
             .ToList();
 
-        Assert.That(byVersion, Has.Count.EqualTo(1), "Every Microsoft.EntityFrameworkCore*, Microsoft.AspNetCore* and Microsoft.Extensions* reference must have the same version:\n" + string.Join("\n", byVersion));
+        Assert.That(byVersion, Has.Count.EqualTo(1), "Every Microsoft.EntityFrameworkCore*, Microsoft.AspNetCore*, Microsoft.Extensions* and Microsoft.Bcl.Cryptography reference must have the same version:\n" + string.Join("\n", byVersion));
         Assert.That(references[0].Version, Does.StartWith(ImageTagPrefix + "."), $"The platform packages must be on {ImageTagPrefix}.x.");
     }
 
