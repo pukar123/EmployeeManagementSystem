@@ -457,6 +457,7 @@ internal sealed class SplitMigrator
 
         foreach (var migrationId in UmMigrationIds)
         {
+            // B21: stays "9.0.4" on purpose. These history rows belong to UM migrations that were made with EF Core 9.0.4.
             var productVersion = sourceHistory.TryGetValue(migrationId, out var version) ? version : "9.0.4";
             await SqlHelpers.ExecuteAsync(
                 _target,

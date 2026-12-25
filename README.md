@@ -2,13 +2,13 @@
 
 [![CI](https://github.com/pukar123/employeemanagementsystem/actions/workflows/ci.yml/badge.svg?branch=development)](https://github.com/pukar123/employeemanagementsystem/actions/workflows/ci.yml?query=branch%3Adevelopment)
 
-EMS is a **personal portfolio project**: a full-stack HR system built with ASP.NET Core (.NET 9) and Next.js. It covers employees and organisation structure, leave with manager approval, attendance, shifts, tasks, employee documents and in-app notifications. One ASP.NET Core host, `EMS.API`, serves the API and composes User Management (sign-in, users and roles) in the same process, with two SQL Server databases. The whole stack runs locally with Docker Compose.
+EMS is a **personal portfolio project**: a full-stack HR system built with ASP.NET Core (.NET 10) and Next.js. It covers employees and organisation structure, leave with manager approval, attendance, shifts, tasks, employee documents and in-app notifications. One ASP.NET Core host, `EMS.API`, serves the API and composes User Management (sign-in, users and roles) in the same process, with two SQL Server databases. The whole stack runs locally with Docker Compose.
 
 ## Tech stack
 
 | Area | Technology |
 |------|------------|
-| Backend | ASP.NET Core / .NET 9 (`net9.0`), EF Core 9, SQL Server 2022, Serilog with an optional MongoDB 7 log sink |
+| Backend | ASP.NET Core / .NET 10 LTS (`net10.0`), EF Core 10, SQL Server 2022, Serilog with an optional MongoDB 7 log sink |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, TanStack Query 5, Zustand 5, react-hook-form + zod, Tailwind CSS 4 |
 | Tests | NUnit, Moq, NetArchTest, Vitest |
 | Tooling | Docker Compose, GitHub Actions, Dependabot, Gitleaks |
@@ -101,7 +101,6 @@ GitHub Actions (`.github/workflows/ci.yml`) runs six checks on every push and pu
 - **Leave accrual and leave-year reset** have no screen and no scheduler; they run through the API.
 - **Audit trail**: rows are written, but there is no screen or endpoint to read them.
 - **One organisation per database**: the API allows at most one organisation.
-- **.NET 9** is past Microsoft support; an upgrade is planned (B21).
 
 ## Further documentation
 
@@ -258,7 +257,7 @@ A warning (not a refusal) is logged outside Development when `Storage:MovePublic
 
 ## Local development
 
-Prerequisites: the [.NET 9 SDK](https://dotnet.microsoft.com/download), a SQL Server you can reach (Docker, LocalDB or a named instance), Node.js 20.9 or later for `ems-web`, and optionally MongoDB for the Serilog MongoDB sink.
+Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download), a SQL Server you can reach (Docker, LocalDB or a named instance), Node.js 20.9 or later for `ems-web`, and optionally MongoDB for the Serilog MongoDB sink.
 
 To run the API on your machine (`dotnet run`, environment Development), give it its secrets once with [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets). They are stored in your user profile, never in the repository. From the repository root:
 
@@ -301,7 +300,7 @@ Then `dotnet run --project EMS.API --launch-profile http` starts the API, applie
 
 ## Database migrations
 
-**Before** `dotnet ef` or a **full rebuild** of **EMS.API**: **stop the running API** (stop debugging, close the `dotnet run` terminal, or run `powershell -NoProfile -File scripts\stop-ems-api.ps1`). If **EMS.API.exe** is still running, MSBuild usually fails with **MSB3027 / MSB3021** (“cannot copy … file is being used by another process”) because it locks DLLs under `EMS.API\bin\Debug\net9.0\`.
+**Before** `dotnet ef` or a **full rebuild** of **EMS.API**: **stop the running API** (stop debugging, close the `dotnet run` terminal, or run `powershell -NoProfile -File scripts\stop-ems-api.ps1`). If **EMS.API.exe** is still running, MSBuild usually fails with **MSB3027 / MSB3021** (“cannot copy … file is being used by another process”) because it locks DLLs under `EMS.API\bin\Debug\net10.0\`.
 
 There are **two migration histories**, one per bounded context, kept in their respective Domain projects. Apply them using **`EMS.API` as the startup project** (so configuration loads from one place). Apply **User Management first**, then **EMS**.
 
@@ -402,7 +401,7 @@ More detail: [ems-web/README.md](ems-web/README.md).
 
 In the **Development** environment, the OpenAPI document is exposed for tooling (e.g. import into Postman or an OpenAPI viewer):
 
-- Document URL: `/openapi/v1.json` (default for ASP.NET Core 9 OpenAPI)
+- Document URL: `/openapi/v1.json` (default for ASP.NET Core 10 OpenAPI; the document is OpenAPI 3.1)
 
 There is no Swagger UI in this template; you can add one later (e.g. Swashbuckle or Scalar) if you want interactive docs in the browser.
 

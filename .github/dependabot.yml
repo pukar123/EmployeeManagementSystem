@@ -45,7 +45,7 @@ updates:
     commit-message:
       prefix: "deps(api)"
     groups:
-      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 9.
+      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 10.
       dotnet-platform:
         patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*"]
       identity-model:
@@ -56,7 +56,7 @@ updates:
         update-types: [minor, patch]
         patterns: ["*"]
     ignore:
-      # Moving to .NET 10 is its own task, not a Dependabot pull request.
+      # Moving to .NET 11 is its own task, not a Dependabot pull request.
       - dependency-name: "Microsoft.EntityFrameworkCore*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.AspNetCore*"

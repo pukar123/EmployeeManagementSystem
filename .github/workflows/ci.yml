@@ -37,18 +37,89 @@ jobs:
 
       # setup-dotnet also registers the .NET problem matcher, which turns
       # compiler errors in the build output into file/line annotations.
-      - name: Set up .NET 9
+      - name: Set up .NET 10
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
 
+      # B21: the SDK and runtimes this job really used, as a notice.
+      - name: Show .NET versions
+        run: |
+          sdks=$(dotnet --list-sdks | tr '\n' ';')
+          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | tr '\n' ';')
+          echo "::notice title=.NET versions (backend)::SDKs: ${sdks%;}. Runtimes: ${runtimes%;}."
+
+      - name: TEMP B21 probe - newest package versions on NuGet
+        continue-on-error: true
+        run: |
+          out=""
+          for id in microsoft.entityframeworkcore microsoft.aspnetcore.openapi microsoft.aspnetcore.authentication.jwtbearer microsoft.aspnetcore.mvc.testing microsoft.extensions.http.polly microsoft.extensions.http microsoft.extensions.diagnostics.healthchecks.entityframeworkcore dotnet-ef microsoft.net.test.sdk nunit nunit3testadapter nunit.analyzers coverlet.collector moq mockqueryable.moq netarchtest.rules yamldotnet mailkit aspnetcore.healthchecks.mongodb serilog.aspnetcore serilog.settings.configuration serilog.sinks.mongodb microsoft.identitymodel.protocols.openidconnect system.identitymodel.tokens.jwt microsoft.data.sqlclient microsoft.visualstudio.azure.containers.tools.targets; do
+            json=$(curl -sSf "https://api.nuget.org/v3-flatcontainer/$id/index.json" || echo '{"versions":[]}')
+            ten=$(echo "$json" | jq -r '[.versions[] | select(test("^10\\.0\\.[0-9]+$"))] | last // "none"')
+            stable=$(echo "$json" | jq -r '[.versions[] | select(test("^[0-9.]+$"))] | last // "none"')
+            out="$out$id: 10.0.x=$ten newest-stable=$stable%0A"
+          done
+          echo "::notice title=TEMP probe NuGet versions::$out"
+
+      # B21: NuGet audit findings (NU190x) are warnings, not errors (no TreatWarningsAsErrors); they are listed here.
       - name: Restore
-        run: dotnet restore EmployeeManagementSystem.sln
+        run: |
+          set +e
+          dotnet restore EmployeeManagementSystem.sln > "$RUNNER_TEMP/restore.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/restore.log"
+          if [ $status -ne 0 ]; then
+            bash .github/scripts/log-annotation.sh "dotnet restore failed" "$RUNNER_TEMP/restore.log" 40
+            exit $status
+          fi
+          audit=$(grep -o -E 'warning NU19[0-9]{2}: [^[]*' "$RUNNER_TEMP/restore.log" | sort -u)
+          if [ -n "$audit" ]; then
+            echo "::warning title=NuGet audit::${audit//$'\n'/'%0A'}"
+          else
+            echo "::notice title=NuGet audit::No NU190x audit warnings in restore."
+          fi
 
       # Default output layout (no --output): the architecture tests find the
-      # repository root relative to bin/<Configuration>/net9.0.
+      # repository root relative to bin/<Configuration>/net10.0.
+      # B21: obsoletion warnings (CS0618, SYSLIB, ASPDEPR, EF) are listed as a notice, so new ones are seen.
       - name: Build
-        run: dotnet build EmployeeManagementSystem.sln --configuration Release --no-restore
+        run: |
+          set -o pipefail
+          dotnet build EmployeeManagementSystem.sln --configuration Release --no-restore | tee "$RUNNER_TEMP/build.log"
+          obsolete=$(grep -o -E 'warning (CS0618|CS0612|SYSLIB[0-9]+|ASPDEPR[0-9]+|EF[0-9]+): [^[]*\[' "$RUNNER_TEMP/build.log" | sed 's/ \[$//' | sort -u)
+          count=$(grep -c -E 'warning [A-Z]+[0-9]+' "$RUNNER_TEMP/build.log" || true)
+          if [ -n "$obsolete" ]; then
+            echo "::warning title=Obsoletion warnings::${obsolete//$'\n'/'%0A'}"
+          else
+            echo "::notice title=Build warnings::No obsoletion warnings (CS0618, CS0612, SYSLIB, ASPDEPR, EF). $count warning lines in all."
+          fi
+
+      # B21: GenRsaKey is in neither solution, so it is built on its own.
+      - name: Build GenRsaKey (not in a solution)
+        run: |
+          set +e
+          dotnet build Pukar.Usermanagement/tools/GenRsaKey/GenRsaKey.csproj --configuration Release > "$RUNNER_TEMP/genrsakey.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/genrsakey.log"
+          if [ $status -ne 0 ]; then
+            bash .github/scripts/log-annotation.sh "GenRsaKey build failed" "$RUNNER_TEMP/genrsakey.log" 40
+            exit $status
+          fi
+          echo "::notice title=GenRsaKey::Built $(grep -o -E 'GenRsaKey -> .*' "$RUNNER_TEMP/genrsakey.log" | head -n 1)"
+
+      - name: TEMP B21 probe - outdated and vulnerable packages
+        continue-on-error: true
+        run: |
+          dotnet list EmployeeManagementSystem.sln package --outdated > "$RUNNER_TEMP/outdated.log" 2>&1
+          dotnet list EmployeeManagementSystem.sln package --vulnerable --include-transitive > "$RUNNER_TEMP/vulnerable.log" 2>&1
+          cat "$RUNNER_TEMP/outdated.log" "$RUNNER_TEMP/vulnerable.log"
+          o=$(grep -E '^\s*>' "$RUNNER_TEMP/outdated.log" | sed -E 's/\s+/ /g' | sort -u)
+          v=$(grep -E '^\s*>|Project' "$RUNNER_TEMP/vulnerable.log" | sed -E 's/\s+/ /g')
+          echo "::notice title=TEMP probe outdated::${o//$'\n'/'%0A'}"
+          echo "::notice title=TEMP probe vulnerable::${v//$'\n'/'%0A'}"
+          dotnet --info | head -n 30 > "$RUNNER_TEMP/info.log"
+          i=$(cat "$RUNNER_TEMP/info.log")
+          echo "::notice title=TEMP probe dotnet info::${i//$'\n'/'%0A'}"
 
       - name: Test
         id: test
@@ -123,10 +194,17 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Set up .NET 9
+      - name: Set up .NET 10
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
+
+      # B21: the SDK and runtimes this job really used, as a notice.
+      - name: Show .NET versions
+        run: |
+          sdks=$(dotnet --list-sdks | tr '\n' ';')
+          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | tr '\n' ';')
+          echo "::notice title=.NET versions (migrations)::SDKs: ${sdks%;}. Runtimes: ${runtimes%;}."
 
       # B14 round 3: no connection string is set for the job. Both contexts are created by their design-time
       # factories (AppDbContextFactory in EMS.Domain, UserManagementDesignTimeDbContextFactory in EMS.API), which use
@@ -137,11 +215,12 @@ jobs:
           echo "::add-mask::$key"
           echo "Jwt__SigningKey=$key" >> "$GITHUB_ENV"
 
-      # dotnet-ef is pinned to the EF Core version the projects use (9.0.4).
-      - name: Install dotnet-ef 9.0.4
+      # dotnet-ef is pinned to the EF Core version the projects use (10.0.16). EMS.ArchitectureTests (PlatformVersionTests)
+      # fails if this version, the step name and the EF Core package versions differ.
+      - name: Install dotnet-ef 10.0.16
         run: |
           set +e
-          dotnet tool install --global dotnet-ef --version 9.0.4 > "$RUNNER_TEMP/ef-install.log" 2>&1
+          dotnet tool install --global dotnet-ef --version 10.0.16 > "$RUNNER_TEMP/ef-install.log" 2>&1
           status=$?
           cat "$RUNNER_TEMP/ef-install.log"
           if [ $status -ne 0 ]; then
@@ -505,10 +584,17 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Set up .NET 9
+      - name: Set up .NET 10
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 9.0.x
+          dotnet-version: 10.0.x
+
+      # B21: the SDK and runtimes this job really used, as a notice.
+      - name: Show .NET versions
+        run: |
+          sdks=$(dotnet --list-sdks | tr '\n' ';')
+          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | tr '\n' ';')
+          echo "::notice title=.NET versions (SQL Server tests)::SDKs: ${sdks%;}. Runtimes: ${runtimes%;}."
 
       # Compile errors are also annotated by the setup-dotnet problem matcher.
       - name: Restore and build EMS.API.IntegrationTests (Release)
@@ -664,8 +750,48 @@ jobs:
 
       # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
       # to a commit SHA.
+      - name: TEMP B21 probe - resolve .NET 10 image digests
+        run: |
+          out=""
+          for image in sdk aspnet; do
+            for tag in 10.0 10.0-noble 10.0-noble-chiseled 10.0-azurelinux3.0; do
+              digest=$(docker buildx imagetools inspect "mcr.microsoft.com/dotnet/$image:$tag" --format '{{json .Manifest}}' 2>/dev/null | jq -r '.digest // empty')
+              out="$out$image:$tag=${digest:-none}%0A"
+              if [ "$tag" = "10.0-noble" ] && [ -n "$digest" ]; then
+                sed -i -E "s#mcr\.microsoft\.com/dotnet/$image:10\.0-noble@sha256:[0-9a-f]{64}#mcr.microsoft.com/dotnet/$image:10.0-noble@$digest#" EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile
+              fi
+            done
+          done
+          echo "::notice title=TEMP probe image digests::$out"
+          grep -n '^FROM' EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile
+
       - name: Check images and actions are pinned
         run: bash .github/scripts/check-pins.sh
+
+      # B21 (B17 lesson: a digest can stop resolving when Microsoft replaces a manifest): each .NET image tag in the
+      # two .NET Dockerfiles is resolved again, and the job fails if the registry's digest is not the pinned one.
+      - name: Check the .NET image digests still resolve
+        run: |
+          set +e
+          failed=0
+          out=""
+          while IFS= read -r reference; do
+            tag="${reference%@*}"
+            pinned="${reference#*@}"
+            resolved=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' 2> "$RUNNER_TEMP/inspect.log" | jq -r '.digest // empty')
+            if [ "$resolved" = "$pinned" ]; then
+              out="$out$tag resolves to the pinned $pinned%0A"
+            else
+              echo "::error title=.NET image digest::$tag resolves to '${resolved:-nothing}', but the Dockerfiles pin $pinned. $(head -c 300 "$RUNNER_TEMP/inspect.log")"
+              failed=1
+            fi
+          done < <(grep -h -o -E '^FROM mcr\.microsoft\.com/dotnet/[^ ]+' EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile | cut -d' ' -f2 | sort -u)
+          if [ -z "$out" ] && [ $failed -eq 0 ]; then
+            echo "::error title=.NET image digest::No mcr.microsoft.com/dotnet FROM lines were found."
+            exit 1
+          fi
+          [ $failed -eq 0 ] && echo "::notice title=.NET image digests ($(date -u +%F))::$out"
+          exit $failed
 
       - name: Generate a throwaway .env
         run: |
@@ -751,6 +877,20 @@ jobs:
           fi
           docker compose ps
 
+      # B21: the .NET runtime and the operating system inside the running API container.
+      - name: Show the API image runtime and OS
+        run: |
+          set +e
+          docker compose exec -T ems-api sh -c 'dotnet --list-runtimes; . /etc/os-release; echo "OS: $PRETTY_NAME"; echo "User: $(id -un 2>/dev/null || id -u) ($APP_UID)"' > "$RUNNER_TEMP/api-image.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/api-image.log"
+          aspnet=$(grep -o -E '^Microsoft\.AspNetCore\.App [0-9.]+' "$RUNNER_TEMP/api-image.log" | cut -d' ' -f2 | tr '\n' ' ')
+          if [ $status -ne 0 ] || ! grep -q -E '^Microsoft\.AspNetCore\.App 10\.0\.[0-9]+' "$RUNNER_TEMP/api-image.log"; then
+            bash .github/scripts/log-annotation.sh "The API image has no ASP.NET Core 10.0 runtime" "$RUNNER_TEMP/api-image.log"
+            exit 1
+          fi
+          echo "::notice title=API image::ASP.NET Core runtime ${aspnet% }; $(grep '^OS: ' "$RUNNER_TEMP/api-image.log"); $(grep '^User: ' "$RUNNER_TEMP/api-image.log")."
+
       - name: Check ports, users and storage folders
         run: |
           set +e
@@ -824,6 +964,46 @@ jobs:
             exit 1
           fi
           bash .github/scripts/docker-smoke.sh tools
+
+      # B21: .NET 10 no longer adds a default SIGTERM handler to the runtime. `docker compose stop` sends SIGTERM
+      # (through the init process) and kills the container after the default 10-second grace period. The API must
+      # exit on its own within that time (exit code 0 or 143, never 137 = killed) and log the host's shutdown message.
+      - name: The API stops cleanly on SIGTERM
+        run: |
+          set +e
+          container=$(docker compose ps -q ems-api)
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          start=$(date +%s)
+          docker compose stop ems-api > "$RUNNER_TEMP/stop.log" 2>&1
+          seconds=$(( $(date +%s) - start ))
+          code=$(docker inspect -f '{{.State.ExitCode}}' "$container")
+          docker compose logs --no-color --since "$since" ems-api > "$RUNNER_TEMP/stop-logs.log" 2>&1
+          cat "$RUNNER_TEMP/stop.log" "$RUNNER_TEMP/stop-logs.log"
+          if [ "$code" != "0" ] && [ "$code" != "143" ]; then
+            bash .github/scripts/log-annotation.sh "ems-api did not stop cleanly (exit code $code after ${seconds}s; 137 means it was killed)" "$RUNNER_TEMP/stop-logs.log" 40
+            exit 1
+          fi
+          if ! grep -q "Application is shutting down" "$RUNNER_TEMP/stop-logs.log"; then
+            bash .github/scripts/log-annotation.sh "ems-api stopped (exit code $code) without logging the host's shutdown message" "$RUNNER_TEMP/stop-logs.log" 40
+            exit 1
+          fi
+          echo "::notice title=Graceful stop::ems-api stopped on SIGTERM in ${seconds}s with exit code $code and logged \"Application is shutting down\"."
+
+      # B21: the stand-alone User Management host image (not used by compose) is built, so its pinned images and
+      # its restore and publish on .NET 10 are proved too.
+      - name: Build the stand-alone User Management host image
+        run: |
+          set +e
+          docker build --progress plain -f Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile \
+            -t ems-ci/um-host:b21 Pukar.Usermanagement > "$RUNNER_TEMP/um-host-build.log" 2>&1
+          status=$?
+          tail -n 60 "$RUNNER_TEMP/um-host-build.log"
+          if [ $status -ne 0 ]; then
+            bash .github/scripts/log-annotation.sh "Building the User Management host image failed" "$RUNNER_TEMP/um-host-build.log" 40
+            exit $status
+          fi
+          runtime=$(docker run --rm --entrypoint dotnet ems-ci/um-host:b21 --list-runtimes | grep -o -E '^Microsoft\.AspNetCore\.App [0-9.]+' | tr '\n' ' ')
+          echo "::notice title=User Management host image::Built; ${runtime% }."
 
       # Secrets are masked in the job output, but not in artifacts, so each .env value is replaced before upload.
       - name: Collect container logs

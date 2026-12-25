@@ -8,7 +8,7 @@ Browser client for **EMS.API**, the single API host (User Management runs inside
 
 ## Quick start
 
-**Prerequisites:** Node.js **20.9+**, [.NET 9 SDK](https://dotnet.microsoft.com/download) if you use the combined scripts below, and EMS.API's CORS allowing `http://localhost:3000` (Development allows the local web app origins by default).
+**Prerequisites:** Node.js **20.9+**, [.NET 10 SDK](https://dotnet.microsoft.com/download) if you use the combined scripts below, and EMS.API's CORS allowing `http://localhost:3000` (Development allows the local web app origins by default).
 
 ```bash
 cd ems-web
