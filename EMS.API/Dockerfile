@@ -5,7 +5,7 @@
 # references, directly or indirectly, must be listed in BOTH copy blocks below (an architecture test checks this).
 
 # mcr.microsoft.com/dotnet/sdk:10.0-noble (.NET 10 SDK on Ubuntu 24.04), pinned to its digest (resolved 2026-12-25, B21); Dependabot refreshes the digest.
-FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:20ea3ff66cb468380b277c332b64cf816a385e44179a11f43fbd9385de4b0f60 AS build
 WORKDIR /src
 
 COPY ["Pukar.Usermanagement/Directory.Build.props", "Pukar.Usermanagement/"]
@@ -38,7 +38,7 @@ COPY ["Pukar.Usermanagement/Pukar.Usermanagement.API/", "Pukar.Usermanagement/Pu
 RUN dotnet publish "EMS.API/EMS.API.csproj" -c Release -o /app/publish --no-restore /p:UseAppHost=false
 
 # mcr.microsoft.com/dotnet/aspnet:10.0-noble (ASP.NET Core 10 runtime on Ubuntu 24.04), pinned to its digest (resolved 2026-12-25, B21); Dependabot refreshes the digest.
-FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:0000000000000000000000000000000000000000000000000000000000000000 AS final
+FROM mcr.microsoft.com/dotnet/aspnet:10.0-noble@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb AS final
 
 # curl is used by the compose health check (GET /health).
 RUN apt-get update \
