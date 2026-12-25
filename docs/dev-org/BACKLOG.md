@@ -329,12 +329,13 @@ Acceptance:
 - Adding a new check needs only one new class plus its registration.
 
 ## B21 — Upgrade from .NET 9 to .NET 10 (LTS)
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend, ci, docker
 Depends-on: B02
 Sources: Reviewer 2026-11-17 (B01 review)
 Goal: .NET 9 left Microsoft support on 10 November 2026, so EMS no longer gets security fixes. Move every project, the CI workflow and the Dockerfiles to .NET 10 (the current long-term-support release), update packages that must move with it (EF Core, ASP.NET Core), and keep every test green.
+Done-note: 2026-12-26 feature/b21-dotnet10
 Acceptance:
 - All projects target net10.0; CI uses the .NET 10 SDK and passes.
 - EF Core and ASP.NET Core packages are on matching 10.x versions; no pending model changes.
@@ -374,6 +375,7 @@ Depends-on: B02
 Sources: Reviewer 2026-11-18 (B02 review)
 Goal: The dotnet-ef version is set separately in the CI workflow from the SDK and about 20 EF package references, so the .NET 10 upgrade (B21) could leave them out of step. Add a local tool manifest (`.config/dotnet-tools.json`) used by CI and developers, and note in B21 that the SDK, EF packages and tool manifest move together.
 Acceptance:
+- (Reviewer 2026-12-26, B21) global.json is now committed (10.0.100, latestFeature); add the dotnet-ef local tool manifest at the same version as the EF packages (10.0.16) and point the docs and CI at it.
 - (Reviewer 2026-12-04, B16) The README and CONTRIBUTING say how to install dotnet-ef (the local tool manifest from this task).
 - (Reviewer 2026-11-28) Pin the SQL Server image tag (currently 2022-latest) in both CI jobs.
 - CI restores dotnet-ef from the tool manifest, not a hard-coded global install, and stays green.
@@ -651,6 +653,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-26, B21) .NET 10 tidy-ups: extend the non-root USER test to the UM Host Dockerfile; audit restores of projects outside the solution; replace the legacy Microsoft.Extensions.Http.Polly package with the current resilience package; simplify the CI steps the Reviewer marked as overengineered; a test that sends one real email through the MailKit path (e.g. to a local test SMTP server).
 - (Reviewer and Tester 2026-12-24, B20) Compliance tidy-ups: the manual-changes list SQL test also asserts the total round trips (7), not only the difference; the remaining Low notes in the B20 review.
 - (Reviewer and Tester 2026-12-23, B19) Adjustment and void tidy-ups: a SQL Server race test for a reset void against an adjustment or approval on a balance the reset never touched; the year-reset guard also checks that the ledger sum equals the stored balance; fewer duplicate audit rows (unchanged run rows on every adjustment, every balance on a reset void); the runs list makes one query per run; accessibility gaps in the adjust and void dialogs; the runs card shows a spinner to leave admins before hiding; an accrual void does not roll back BalanceAsOfUtc (documented).
 - (Reviewer and Tester 2026-12-22, B18) Balance explanation tidy-ups: a SQL Server test that runs the database-side 500-line cap and brought-forward total; the "doesn't add up" wording for managers points to a check only admins can open; the leave year change shows a spinner flash; component tests for the dialog once a DOM test set-up exists.
