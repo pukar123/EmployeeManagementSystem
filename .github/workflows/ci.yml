@@ -83,30 +83,6 @@ jobs:
             echo "::notice title=Build warnings::No obsoletion warnings (CS0618, CS0612, SYSLIB, ASPDEPR, EF). Compiler and analyser warnings: ${compiler:-none}."
           fi
 
-      - name: TEMP B21 probe - why and patched versions
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          out=""
-          for pkg in Snappier SharpCompress MimeKit Microsoft.Bcl.Cryptography; do
-            why=$(dotnet nuget why EMS.API/EMS.API.csproj "$pkg" 2>&1 | grep -v '^\s*$' | head -n 12 | sed -E 's/\s+/ /g')
-            out="$out== $pkg ==%0A${why//$'\n'/'%0A'}%0A"
-          done
-          echo "::notice title=TEMP probe nuget why::$out"
-          adv=""
-          for id in GHSA-pggp-6c3x-2xmx GHSA-6c8g-7p36-r338 GHSA-9j88-vvj5-vhgr GHSA-g7hc-96xr-gvvx GHSA-r5w3-c3gf-w53h GHSA-jhxf-6qff-p2jg; do
-            line=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories/$id" | jq -r '"\(.ghsa_id) \(.severity): " + ([.vulnerabilities[] | "\(.package.name) vulnerable \(.vulnerable_version_range) patched \(.first_patched_version)"] | join("; "))')
-            adv="$adv$line%0A"
-          done
-          echo "::notice title=TEMP probe advisories::$adv"
-          ver=""
-          for id in snappier sharpcompress mailkit mimekit yamldotnet mongodb.driver serilog.sinks.mongodb aspnetcore.healthchecks.mongodb; do
-            v=$(curl -sSf "https://api.nuget.org/v3-flatcontainer/$id/index.json" | jq -r '[.versions[] | select(test("^[0-9.]+$"))] | .[-8:] | join(" ")')
-            ver="$ver$id: $v%0A"
-          done
-          echo "::notice title=TEMP probe versions::$ver"
-
       # B21 review C2: what is still vulnerable, transitive packages included, as a notice.
       - name: List vulnerable packages
         run: |

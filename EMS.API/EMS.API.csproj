@@ -25,6 +25,11 @@
     <PackageReference Include="Serilog.Enrichers.Environment" Version="3.0.1" />
     <PackageReference Include="Serilog.Settings.Configuration" Version="9.0.0" />
     <PackageReference Include="Serilog.Sinks.MongoDB" Version="7.0.0" />
+    <!-- B21 review C2: the MongoDB driver (3.0.0, through Serilog.Sinks.MongoDB and AspNetCore.HealthChecks.MongoDb) brings
+         Snappier 1.0.0 (high, GHSA-pggp-6c3x-2xmx, patched 1.3.1) and SharpCompress 0.30.1 (moderate, GHSA-6c8g-7p36-r338,
+         patched 0.48.0). Pinned here until a newer MongoDB driver brings fixed versions itself. -->
+    <PackageReference Include="SharpCompress" Version="0.48.0" />
+    <PackageReference Include="Snappier" Version="1.3.3" />
   </ItemGroup>
 
   <!-- B14: the user-secrets example is documentation only. It is never copied to the build or publish output
