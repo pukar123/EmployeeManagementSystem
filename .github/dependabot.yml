@@ -95,7 +95,7 @@ updates:
       base-images:
         patterns: ["*"]
     ignore:
-      # Runtime majors (.NET 10, Node majors) are deliberate decisions.
+      # Runtime majors (.NET 11, Node majors) are deliberate decisions.
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
 

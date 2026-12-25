@@ -26,4 +26,6 @@ WORKDIR /app
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
 COPY --from=build /app/publish .
+# B21: runs as the image's non-root "app" user, like EMS.API.
+USER $APP_UID
 ENTRYPOINT ["dotnet", "Pukar.Usermanagement.Host.dll"]

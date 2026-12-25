@@ -257,7 +257,7 @@ A warning (not a refusal) is logged outside Development when `Storage:MovePublic
 
 ## Local development
 
-Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download), a SQL Server you can reach (Docker, LocalDB or a named instance), Node.js 20.9 or later for `ems-web`, and optionally MongoDB for the Serilog MongoDB sink.
+Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download) (any 10.0.100 or later 10.0 SDK; `global.json` keeps a newer major SDK from being used), a SQL Server you can reach (Docker, LocalDB or a named instance), Node.js 20.9 or later for `ems-web`, and optionally MongoDB for the Serilog MongoDB sink.
 
 To run the API on your machine (`dotnet run`, environment Development), give it its secrets once with [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets). They are stored in your user profile, never in the repository. From the repository root:
 

@@ -37,26 +37,15 @@ jobs:
 
       # setup-dotnet also registers the .NET problem matcher, which turns
       # compiler errors in the build output into file/line annotations.
+      # B21: the SDK comes from global.json (repository root: 10.0 band, rollForward latestFeature), so the runner's
+      # newer SDKs (for example 11.0.x) are not used.
       - name: Set up .NET 10
-        id: setup-dotnet
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
-      # B21: the runner image also has newer SDKs (for example 11.0.x), and with no global.json the newest one would
-      # build. A global.json written on the runner only (never committed; an SDK pin in the repository is out of
-      # scope) makes every dotnet command in this job use the 10.0 SDK that setup-dotnet installed. The SDK used and
-      # the .NET 10 runtimes are shown as a notice.
-      - name: Use the .NET 10 SDK and show the versions
-        run: |
-          sdk="${{ steps.setup-dotnet.outputs.dotnet-version }}"
-          printf '{\n  "sdk": {\n    "version": "%s",\n    "rollForward": "latestPatch"\n  }\n}\n' "$sdk" > "$GITHUB_WORKSPACE/global.json"
-          used=$(dotnet --version)
-          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | grep -E ' 10\.0\.' | tr '\n' ';')
-          case "$used" in
-            10.0.*) echo "::notice title=.NET versions (backend)::SDK used: $used (installed by setup-dotnet: $sdk). .NET 10 runtimes: ${runtimes%;}." ;;
-            *) echo "::error title=.NET versions (backend)::dotnet uses SDK '$used', not the 10.0 SDK '$sdk'."; exit 1 ;;
-          esac
+      - name: Show .NET versions
+        run: echo "::notice title=.NET versions (backend)::SDK $(dotnet --version); .NET 10 runtimes $(dotnet --list-runtimes | grep -E ' 10\.0\.' | cut -d' ' -f1,2 | tr '\n' ';')"
 
       # B21: NuGet audit findings (NU190x) are warnings, not errors (no TreatWarningsAsErrors); they are listed here.
       - name: Restore
@@ -92,6 +81,43 @@ jobs:
             echo "::warning title=Obsoletion warnings::${obsolete//$'\n'/'%0A'}"
           else
             echo "::notice title=Build warnings::No obsoletion warnings (CS0618, CS0612, SYSLIB, ASPDEPR, EF). Compiler and analyser warnings: ${compiler:-none}."
+          fi
+
+      - name: TEMP B21 probe - why and patched versions
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out=""
+          for pkg in Snappier SharpCompress MimeKit Microsoft.Bcl.Cryptography; do
+            why=$(dotnet nuget why EMS.API/EMS.API.csproj "$pkg" 2>&1 | grep -v '^\s*$' | head -n 12 | sed -E 's/\s+/ /g')
+            out="$out== $pkg ==%0A${why//$'\n'/'%0A'}%0A"
+          done
+          echo "::notice title=TEMP probe nuget why::$out"
+          adv=""
+          for id in GHSA-pggp-6c3x-2xmx GHSA-6c8g-7p36-r338 GHSA-9j88-vvj5-vhgr GHSA-g7hc-96xr-gvvx GHSA-r5w3-c3gf-w53h GHSA-jhxf-6qff-p2jg; do
+            line=$(curl -sS -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/advisories/$id" | jq -r '"\(.ghsa_id) \(.severity): " + ([.vulnerabilities[] | "\(.package.name) vulnerable \(.vulnerable_version_range) patched \(.first_patched_version)"] | join("; "))')
+            adv="$adv$line%0A"
+          done
+          echo "::notice title=TEMP probe advisories::$adv"
+          ver=""
+          for id in snappier sharpcompress mailkit mimekit yamldotnet mongodb.driver serilog.sinks.mongodb aspnetcore.healthchecks.mongodb; do
+            v=$(curl -sSf "https://api.nuget.org/v3-flatcontainer/$id/index.json" | jq -r '[.versions[] | select(test("^[0-9.]+$"))] | .[-8:] | join(" ")')
+            ver="$ver$id: $v%0A"
+          done
+          echo "::notice title=TEMP probe versions::$ver"
+
+      # B21 review C2: what is still vulnerable, transitive packages included, as a notice.
+      - name: List vulnerable packages
+        run: |
+          set +e
+          dotnet list EmployeeManagementSystem.sln package --vulnerable --include-transitive > "$RUNNER_TEMP/vulnerable.log" 2>&1
+          cat "$RUNNER_TEMP/vulnerable.log"
+          found=$(grep -E '^\s*>' "$RUNNER_TEMP/vulnerable.log" | sed -E 's/^\s*>\s*//; s/\s+/ /g' | sort -u)
+          if [ -n "$found" ]; then
+            echo "::notice title=Vulnerable packages (transitive included)::${found//$'\n'/'%0A'}"
+          else
+            echo "::notice title=Vulnerable packages (transitive included)::None found in any project."
           fi
 
       # B21: GenRsaKey is in neither solution, so it is built on its own.
@@ -180,26 +206,15 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      # B21: the SDK comes from global.json (repository root: 10.0 band, rollForward latestFeature), so the runner's
+      # newer SDKs (for example 11.0.x) are not used.
       - name: Set up .NET 10
-        id: setup-dotnet
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
-      # B21: the runner image also has newer SDKs (for example 11.0.x), and with no global.json the newest one would
-      # build. A global.json written on the runner only (never committed; an SDK pin in the repository is out of
-      # scope) makes every dotnet command in this job use the 10.0 SDK that setup-dotnet installed. The SDK used and
-      # the .NET 10 runtimes are shown as a notice.
-      - name: Use the .NET 10 SDK and show the versions
-        run: |
-          sdk="${{ steps.setup-dotnet.outputs.dotnet-version }}"
-          printf '{\n  "sdk": {\n    "version": "%s",\n    "rollForward": "latestPatch"\n  }\n}\n' "$sdk" > "$GITHUB_WORKSPACE/global.json"
-          used=$(dotnet --version)
-          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | grep -E ' 10\.0\.' | tr '\n' ';')
-          case "$used" in
-            10.0.*) echo "::notice title=.NET versions (migrations)::SDK used: $used (installed by setup-dotnet: $sdk). .NET 10 runtimes: ${runtimes%;}." ;;
-            *) echo "::error title=.NET versions (migrations)::dotnet uses SDK '$used', not the 10.0 SDK '$sdk'."; exit 1 ;;
-          esac
+      - name: Show .NET versions
+        run: echo "::notice title=.NET versions (migrations)::SDK $(dotnet --version); .NET 10 runtimes $(dotnet --list-runtimes | grep -E ' 10\.0\.' | cut -d' ' -f1,2 | tr '\n' ';')"
 
       # B14 round 3: no connection string is set for the job. Both contexts are created by their design-time
       # factories (AppDbContextFactory in EMS.Domain, UserManagementDesignTimeDbContextFactory in EMS.API), which use
@@ -579,26 +594,15 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      # B21: the SDK comes from global.json (repository root: 10.0 band, rollForward latestFeature), so the runner's
+      # newer SDKs (for example 11.0.x) are not used.
       - name: Set up .NET 10
-        id: setup-dotnet
         uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5.4.0
         with:
-          dotnet-version: 10.0.x
+          global-json-file: global.json
 
-      # B21: the runner image also has newer SDKs (for example 11.0.x), and with no global.json the newest one would
-      # build. A global.json written on the runner only (never committed; an SDK pin in the repository is out of
-      # scope) makes every dotnet command in this job use the 10.0 SDK that setup-dotnet installed. The SDK used and
-      # the .NET 10 runtimes are shown as a notice.
-      - name: Use the .NET 10 SDK and show the versions
-        run: |
-          sdk="${{ steps.setup-dotnet.outputs.dotnet-version }}"
-          printf '{\n  "sdk": {\n    "version": "%s",\n    "rollForward": "latestPatch"\n  }\n}\n' "$sdk" > "$GITHUB_WORKSPACE/global.json"
-          used=$(dotnet --version)
-          runtimes=$(dotnet --list-runtimes | cut -d' ' -f1,2 | grep -E ' 10\.0\.' | tr '\n' ';')
-          case "$used" in
-            10.0.*) echo "::notice title=.NET versions (SQL Server tests)::SDK used: $used (installed by setup-dotnet: $sdk). .NET 10 runtimes: ${runtimes%;}." ;;
-            *) echo "::error title=.NET versions (SQL Server tests)::dotnet uses SDK '$used', not the 10.0 SDK '$sdk'."; exit 1 ;;
-          esac
+      - name: Show .NET versions
+        run: echo "::notice title=.NET versions (SQL Server tests)::SDK $(dotnet --version); .NET 10 runtimes $(dotnet --list-runtimes | grep -E ' 10\.0\.' | cut -d' ' -f1,2 | tr '\n' ';')"
 
       # Compile errors are also annotated by the setup-dotnet problem matcher.
       - name: Restore and build EMS.API.IntegrationTests (Release)
@@ -757,9 +761,10 @@ jobs:
       - name: Check images and actions are pinned
         run: bash .github/scripts/check-pins.sh
 
-      # B21 (B17 lesson: a digest can stop resolving when Microsoft replaces a manifest): each .NET image tag in the
-      # two .NET Dockerfiles is resolved again, and the job fails if the registry's digest is not the pinned one.
-      - name: Check the .NET image digests still resolve
+      # B21 (B17 lesson: a digest can stop resolving when Microsoft replaces a manifest): each pinned .NET image in the
+      # two .NET Dockerfiles must still be fetchable by its digest, or the job fails. Microsoft rebuilds the tags often,
+      # so a tag that has moved on to a newer digest is only a warning (a digest refresh, normally from Dependabot, is due).
+      - name: Check the pinned .NET images can still be fetched
         run: |
           set +e
           failed=0
@@ -767,12 +772,18 @@ jobs:
           while IFS= read -r reference; do
             tag="${reference%@*}"
             pinned="${reference#*@}"
-            resolved=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' 2> "$RUNNER_TEMP/inspect.log" | jq -r '.digest // empty')
-            if [ "$resolved" = "$pinned" ]; then
-              out="$out$tag resolves to the pinned $pinned%0A"
-            else
-              echo "::error title=.NET image digest::$tag resolves to '${resolved:-nothing}', but the Dockerfiles pin $pinned. $(head -c 300 "$RUNNER_TEMP/inspect.log")"
+            fetched=$(docker buildx imagetools inspect "$reference" --format '{{json .Manifest}}' 2> "$RUNNER_TEMP/inspect.log" | jq -r '.digest // empty')
+            if [ "$fetched" != "$pinned" ]; then
+              echo "::error title=.NET image digest::$reference cannot be fetched by its digest. $(head -c 300 "$RUNNER_TEMP/inspect.log")"
               failed=1
+              continue
+            fi
+            current=$(docker buildx imagetools inspect "$tag" --format '{{json .Manifest}}' 2> /dev/null | jq -r '.digest // empty')
+            if [ "$current" = "$pinned" ]; then
+              out="$out$tag: pinned $pinned can be fetched and is the tag's current digest%0A"
+            else
+              out="$out$tag: pinned $pinned can be fetched; the tag now points at ${current:-nothing}%0A"
+              echo "::warning title=.NET image digest refresh due::$tag now points at ${current:-nothing}; the Dockerfiles pin $pinned (still fetchable). Refresh both Dockerfiles together."
             fi
           done < <(grep -h -o -E '^FROM mcr\.microsoft\.com/dotnet/[^ ]+' EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile | cut -d' ' -f2 | sort -u)
           if [ -z "$out" ] && [ $failed -eq 0 ]; then

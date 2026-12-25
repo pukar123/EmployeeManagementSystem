@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
@@ -146,5 +147,41 @@ public sealed class PlatformVersionTests
             var second = images[DotNetDockerfiles[1]].Select(f => f.Reference.Split(" AS ")[0]);
             Assert.That(second, Is.EqualTo(first), "Both .NET Dockerfiles must use the same images and digests.");
         });
+    }
+
+    [Test]
+    public void GlobalJson_PinsTheSdkBandOfTheTargetFramework()
+    {
+        using var document = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "global.json")));
+        var sdk = document.RootElement.GetProperty("sdk");
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(sdk.GetProperty("version").GetString(), Does.StartWith(ImageTagPrefix + "."), $"global.json must pin a .NET {ImageTagPrefix} SDK.");
+            Assert.That(sdk.GetProperty("rollForward").GetString(), Is.EqualTo("latestFeature"), "global.json must stay on the .NET 10 SDK band (never roll to a newer major).");
+        });
+    }
+
+    [Test]
+    public void IdentityModelPackages_ResolveToOneVersion()
+    {
+        // B21 review C3: the Microsoft.IdentityModel* and System.IdentityModel* packages must be one version across the
+        // family (mismatches cause IDX and MissingMethod errors). Read from EMS.API's restore output, which holds the
+        // whole graph the API ships, transitive packages included.
+        var assets = Path.Combine(RepoRoot, "EMS.API", "obj", "project.assets.json");
+        Assert.That(File.Exists(assets), Is.True, "Restore EMS.API first: obj/project.assets.json is missing.");
+
+        using var document = JsonDocument.Parse(File.ReadAllText(assets));
+        var family = document.RootElement.GetProperty("libraries").EnumerateObject()
+            .Select(library => library.Name.Split('/'))
+            .Where(parts => parts[0].StartsWith("Microsoft.IdentityModel.", StringComparison.Ordinal)
+                            || parts[0].StartsWith("System.IdentityModel.", StringComparison.Ordinal))
+            .Select(parts => $"{parts[0]} {parts[1]}")
+            .OrderBy(name => name, StringComparer.Ordinal)
+            .ToList();
+
+        Assert.That(family, Is.Not.Empty, "No IdentityModel packages found in EMS.API's restore output.");
+        var versions = family.Select(name => name.Split(' ')[1]).Distinct().ToList();
+        Assert.That(versions, Has.Count.EqualTo(1), "The IdentityModel packages must share one version:\n" + string.Join("\n", family));
     }
 }
