@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "engines": {
-    "node": ">=20.9.0"
+    "node": ">=24.0.0"
   },
   "scripts": {
     "dev": "next dev",
@@ -44,7 +44,7 @@
   "devDependencies": {
     "@svgr/webpack": "^8.1.0",
     "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-big-calendar": "^1.16.3",
     "@types/react-dom": "^19",
@@ -54,6 +54,12 @@
     "shadcn": "^4.23.1",
     "tailwindcss": "^4",
     "typescript": "^5",
-    "vitest": "^3.2.4"
+    "vitest": "^5.1.2"
+  },
+  "//overrides": "B22: @svgr/webpack 8.1.0 -> @svgr/plugin-svgo 8.1.0 -> svgo 3 still asks for css-select 5, css-what 6 and domutils 3, which have high and moderate advisories, and no svgo release asks for fixed versions yet. These overrides force the fixed majors (build time only: svgo optimises our own SVGs in next build). Remove them when @svgr/plugin-svgo or svgo asks for css-select >=7, css-what >=8.1 and domutils >=4.1 itself.",
+  "overrides": {
+    "css-select": "^7.0.0",
+    "css-what": "^8.1.0",
+    "domutils": "^4.1.2"
   }
 }

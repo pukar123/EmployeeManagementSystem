@@ -28,7 +28,7 @@ updates:
         update-types: [minor, patch]
         patterns: ["*"]
     ignore:
-      # @types/node follows the Node runtime, which is changed by hand (B22).
+      # @types/node follows the Node runtime (Node 24), whose majors are changed by hand.
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
 

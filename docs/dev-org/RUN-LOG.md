@@ -337,3 +337,19 @@
 - Needs the CEO:
   - Install the .NET 10 SDK on your computer (any 10.0 version from 10.0.100 up); EMS won't build with .NET 9 any more.
   - Still open: run the B17 starting-records step after deploying, change the old passwords and keys from B14, turn on Dependabot alerts, add README screenshots, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-27 — B22 Move the website and CI from Node 20 to Node 24
+- Outcome: Done (1 build round)
+- What changed:
+  - The website now runs on Node 24, which gets updates until April 2028 (Node 20 stopped in April 2026): the GitHub checks, the website's Docker image (locked to an exact version) and the project settings all match.
+  - The website's testing tool moved to Vitest 5; all 201 website tests pass unchanged.
+  - The package security scan now shows no warnings at all, for the live website and the build tools (it was 9, including 2 critical). A few build-time packages that had no fixed release are forced to safe versions; the website's 109 icons were checked and build exactly as before.
+  - No change to how the website looks or behaves.
+- Risk: Medium (auto)
+- Tests: all six GitHub checks green; 201 website tests; both package scans clean.
+- Reviewer: strengths — a tight change, every Docker image now checked, the forced versions are narrow. No problems introduced worth fixing before merge; small tidy-ups added to B46.
+- PR: see the B22 pull request into development
+- Needs the CEO:
+  - Important: Dependabot (the weekly update suggestions and security alerts set up in B15) has never run, because GitHub reads its settings from your default branch, which is `master` and is 94 changes behind. Please, in GitHub Settings → General, change the default branch to `development`, then in Settings → Code security turn on Dependabot alerts and Dependabot security updates. The repository's scripts/Set-GitHubBranchPolicies.ps1 does the branch part and also adds branch protection (there is none today).
+  - Install Node 24 on your computer.
+  - Still open: install the .NET 10 SDK (B21), run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
