@@ -174,7 +174,7 @@ npm run dev:all
 
 Open **http://localhost:3000**.
 
-**Node.js:** EMS uses **Node 24 LTS** (`package.json` `engines`: `>=24.0.0`; CI and the Docker image use Node 24 too, B22). Next.js 16 itself needs Node 20.9 or later and vitest 5 needs 22.12 or later.
+**Node.js:** EMS uses **Node 24 LTS** (`package.json` `engines`: `>=24.0.0`; CI and the Docker image use Node 24 too, B22). The floors of the tools themselves are lower (Next.js 16: 20.9; vitest 5: 22.12), but use Node 24.
 
 ---
 
