@@ -343,12 +343,13 @@ Acceptance:
 - Docs that name the .NET version are updated.
 
 ## B22 — Move the frontend and CI from Node 20 to a supported Node version
-Status: Todo
+Status: Done
 Risk: Medium
 Areas: frontend, ci, docker
 Depends-on: B01
 Sources: Reviewer 2026-11-17 (B01 review)
 Goal: Node 20 reached end of life in April 2026. Move CI, the ems-web Dockerfile, the package.json engines field and CONTRIBUTING.md to Node 22 or 24 LTS, keeping lint, tests and build green.
+Done-note: 2026-12-27 feature/b22-node-upgrade (no vitest 5 Dependabot PR existed to close: Dependabot has never run, see RUN-LOG)
 Acceptance:
 - (Tester 2026-12-22) The full npm audit shows 7 dev/test-only issues (2 critical: vitest, tinypool; 5 moderate: @vitest/mocker, css-what, css-select, svgo, semver); the production audit is still 0. Upgrading vitest to 5.x clears most of them.
 - (Reviewer 2026-12-03) Also move to vitest 5 (clears the dev-only tinypool critical left by B15), update the pinned node image digest and the Dependabot ignore on Node majors, and close the vitest 5 Dependabot PR this unblocks. Suggested next: the production web image still runs Node 20 (end of life).
@@ -653,6 +654,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-27, B22) Node 24 tidy-ups: a check that flags the npm overrides once @svgr/webpack/svgo no longer need them, and pin the domutils override exactly; write clearMocks into the vitest config explicitly; deny (or approve) the unrs-resolver install script to stop the npm 11 warning; rename vitest.config.ts to .mts; correct CONTRIBUTING and dependabot.yml comments about Dependabot, the default branch and the prod branch to match the real GitHub settings.
 - (Reviewer and Tester 2026-12-26, B21) .NET 10 tidy-ups: extend the non-root USER test to the UM Host Dockerfile; audit restores of projects outside the solution; replace the legacy Microsoft.Extensions.Http.Polly package with the current resilience package; simplify the CI steps the Reviewer marked as overengineered; a test that sends one real email through the MailKit path (e.g. to a local test SMTP server).
 - (Reviewer and Tester 2026-12-24, B20) Compliance tidy-ups: the manual-changes list SQL test also asserts the total round trips (7), not only the difference; the remaining Low notes in the B20 review.
 - (Reviewer and Tester 2026-12-23, B19) Adjustment and void tidy-ups: a SQL Server race test for a reset void against an adjustment or approval on a balance the reset never touched; the year-reset guard also checks that the ledger sum equals the stored balance; fewer duplicate audit rows (unchanged run rows on every adjustment, every balance on a reset void); the runs list makes one query per run; accessibility gaps in the adjust and void dialogs; the runs card shows a spinner to leave admins before hiding; an accrual void does not roll back BalanceAsOfUtc (documented).
