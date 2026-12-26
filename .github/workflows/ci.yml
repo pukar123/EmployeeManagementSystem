@@ -669,16 +669,26 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
-      - name: Set up Node 20
+      - name: Set up Node 24
         uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
           cache-dependency-path: ems-web/package-lock.json
 
       - name: Install dependencies
         id: install
         run: npm ci
+
+      # TEMPORARY (B22): record the Node and npm versions, the full audit and whether npm ci rewrote the lockfile.
+      - name: B22 checks (temporary)
+        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
+        run: |
+          echo "::notice title=B22 versions::node $(node -v), npm $(npm -v)"
+          git diff --exit-code --stat -- package-lock.json && echo "::notice title=B22 lockfile::npm ci left package-lock.json unchanged"
+          npm audit || true
+          echo "::notice title=B22 full audit::$(npm audit 2>&1 | tail -n 1)"
+          echo "::notice title=B22 production audit::$(npm audit --omit=dev 2>&1 | tail -n 1)"
 
       # B15: no high or critical advisory in a production dependency (development tools are not shipped).
       - name: Audit production dependencies
@@ -732,25 +742,41 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      # TEMPORARY (B22): print the node:24-alpine digest so it can be pinned in ems-web/Dockerfile. Removed once pinned.
+      - name: Resolve node:24-alpine digest (temporary)
+        run: |
+          docker buildx imagetools inspect node:24-alpine
+          digest=$(docker buildx imagetools inspect node:24-alpine --format '{{json .Manifest}}' | jq -r .digest)
+          echo "::notice title=node:24-alpine digest ($(date -u +%F))::$digest"
+
       # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
       # to a commit SHA.
       - name: Check images and actions are pinned
         run: bash .github/scripts/check-pins.sh
 
-      # B21 (B17 lesson: a digest can stop resolving when Microsoft replaces a manifest): each pinned .NET image in the
-      # two .NET Dockerfiles must still be fetchable by its digest, or the job fails. Microsoft rebuilds the tags often,
-      # so a tag that has moved on to a newer digest is only a warning (a digest refresh, normally from Dependabot, is due).
-      - name: Check the pinned .NET images can still be fetched
+      # B21 (B17 lesson: a digest can stop resolving when the publisher replaces a manifest): each pinned base image in
+      # the three Dockerfiles (.NET images in the two .NET Dockerfiles, node in ems-web, B22) must still be fetchable by
+      # its digest, or the job fails. The tags are rebuilt often, so a tag that has moved on to a newer digest is only a
+      # warning (a digest refresh, normally from Dependabot, is due).
+      - name: Check the pinned base images can still be fetched
         run: |
           set +e
           failed=0
           out=""
+          references=$(grep -h -o -E '^FROM [^ ]+@sha256:[0-9a-f]+' EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile ems-web/Dockerfile | cut -d' ' -f2 | sort -u)
+          for prefix in mcr.microsoft.com/dotnet/ node:; do
+            if ! grep -q "^$prefix" <<< "$references"; then
+              echo "::error title=Base image digest::No pinned $prefix FROM line was found in the Dockerfiles."
+              failed=1
+            fi
+          done
           while IFS= read -r reference; do
+            [ -z "$reference" ] && continue
             tag="${reference%@*}"
             pinned="${reference#*@}"
             fetched=$(docker buildx imagetools inspect "$reference" --format '{{json .Manifest}}' 2> "$RUNNER_TEMP/inspect.log" | jq -r '.digest // empty')
             if [ "$fetched" != "$pinned" ]; then
-              echo "::error title=.NET image digest::$reference cannot be fetched by its digest. $(head -c 300 "$RUNNER_TEMP/inspect.log")"
+              echo "::error title=Base image digest::$reference cannot be fetched by its digest. $(head -c 300 "$RUNNER_TEMP/inspect.log")"
               failed=1
               continue
             fi
@@ -759,14 +785,10 @@ jobs:
               out="$out$tag: pinned $pinned can be fetched and is the tag's current digest%0A"
             else
               out="$out$tag: pinned $pinned can be fetched; the tag now points at ${current:-nothing}%0A"
-              echo "::warning title=.NET image digest refresh due::$tag now points at ${current:-nothing}; the Dockerfiles pin $pinned (still fetchable). Refresh both Dockerfiles together."
+              echo "::warning title=Base image digest refresh due::$tag now points at ${current:-nothing}; the Dockerfiles pin $pinned (still fetchable). Refresh every Dockerfile that uses this tag together."
             fi
-          done < <(grep -h -o -E '^FROM mcr\.microsoft\.com/dotnet/[^ ]+' EMS.API/Dockerfile Pukar.Usermanagement/Pukar.Usermanagement.Host/Dockerfile | cut -d' ' -f2 | sort -u)
-          if [ -z "$out" ] && [ $failed -eq 0 ]; then
-            echo "::error title=.NET image digest::No mcr.microsoft.com/dotnet FROM lines were found."
-            exit 1
-          fi
-          [ $failed -eq 0 ] && echo "::notice title=.NET image digests ($(date -u +%F))::$out"
+          done <<< "$references"
+          [ $failed -eq 0 ] && echo "::notice title=Base image digests ($(date -u +%F))::$out"
           exit $failed
 
       - name: Generate a throwaway .env
