@@ -680,16 +680,6 @@ jobs:
         id: install
         run: npm ci
 
-      # TEMPORARY (B22): record the Node and npm versions, the full audit and whether npm ci rewrote the lockfile.
-      - name: B22 checks (temporary)
-        if: ${{ !cancelled() && steps.install.outcome == 'success' }}
-        run: |
-          echo "::notice title=B22 versions::node $(node -v), npm $(npm -v)"
-          git diff --exit-code --stat -- package-lock.json && echo "::notice title=B22 lockfile::npm ci left package-lock.json unchanged"
-          npm audit || true
-          echo "::notice title=B22 full audit::$(npm audit 2>&1 | tail -n 1)"
-          echo "::notice title=B22 production audit::$(npm audit --omit=dev 2>&1 | tail -n 1)"
-
       # B15: no high or critical advisory in a production dependency (development tools are not shipped).
       - name: Audit production dependencies
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
@@ -741,13 +731,6 @@ jobs:
     steps:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-
-      # TEMPORARY (B22): print the node:24-alpine digest so it can be pinned in ems-web/Dockerfile. Removed once pinned.
-      - name: Resolve node:24-alpine digest (temporary)
-        run: |
-          docker buildx imagetools inspect node:24-alpine
-          digest=$(docker buildx imagetools inspect node:24-alpine --format '{{json .Manifest}}' | jq -r .digest)
-          echo "::notice title=node:24-alpine digest ($(date -u +%F))::$digest"
 
       # B15: every image (Dockerfiles, compose, the service containers above) is pinned to a digest and every action
       # to a commit SHA.

@@ -1,6 +1,6 @@
 # EMS Web — Next.js production image (standalone output)
-# node:20-alpine, pinned to its digest (resolved 2026-12-02, B15); Dependabot refreshes the digest.
-FROM node:20-alpine@sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293 AS base
+# node:24-alpine (Node 24 LTS), pinned to its digest (resolved in CI 2026-12-26, B22); Dependabot refreshes the digest.
+FROM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS base
 RUN apk add --no-cache libc6-compat
 WORKDIR /app
 
