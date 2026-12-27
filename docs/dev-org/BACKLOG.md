@@ -358,12 +358,13 @@ Acceptance:
 - CONTRIBUTING.md names the new version.
 
 ## B23 — CI check that every migration has its Designer file
-Status: Todo
+Status: Done
 Risk: Low
 Areas: ci, migration
 Depends-on: B02
 Sources: Reviewer 2026-11-18 (B02 review)
 Goal: EF Core silently skips a migration that has no Designer file or no `[Migration]` attribute, and the current migration-history check counts those same attributes, so CI would not catch the exact mistake B02 fixed. Add a CI step that fails, with a clear annotation, if any migration `.cs` file has no matching `.Designer.cs` with a `[Migration]` attribute.
+Done-note: 2026-12-28 feature/b23-designer-check (proved on probe/b23-designer-check)
 Acceptance:
 - CI fails with an annotation naming the file when a migration has no Designer or no attribute (proved on a throwaway branch).
 - CI passes on development as it stands.
@@ -654,6 +655,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2026-12-28, B23) Migration Designer check tidy-ups: read migration ids with `while read` so an id containing a space gives a proper annotation (R7); also recognise qualified or aliased Migration attributes (R6); optionally check that a migration and its Designer share a class name; escape annotation text (also in check-pins.sh); try the script once in Git Bash or macOS bash.
 - (Reviewer and Tester 2026-12-27, B22) Node 24 tidy-ups: a check that flags the npm overrides once @svgr/webpack/svgo no longer need them, and pin the domutils override exactly; write clearMocks into the vitest config explicitly; deny (or approve) the unrs-resolver install script to stop the npm 11 warning; rename vitest.config.ts to .mts; correct CONTRIBUTING and dependabot.yml comments about Dependabot, the default branch and the prod branch to match the real GitHub settings.
 - (Reviewer and Tester 2026-12-26, B21) .NET 10 tidy-ups: extend the non-root USER test to the UM Host Dockerfile; audit restores of projects outside the solution; replace the legacy Microsoft.Extensions.Http.Polly package with the current resilience package; simplify the CI steps the Reviewer marked as overengineered; a test that sends one real email through the MailKit path (e.g. to a local test SMTP server).
 - (Reviewer and Tester 2026-12-24, B20) Compliance tidy-ups: the manual-changes list SQL test also asserts the total round trips (7), not only the difference; the remaining Low notes in the B20 review.

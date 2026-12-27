@@ -353,3 +353,18 @@
   - Important: Dependabot (the weekly update suggestions and security alerts set up in B15) has never run, because GitHub reads its settings from your default branch, which is `master` and is 94 changes behind. Please, in GitHub Settings → General, change the default branch to `development`, then in Settings → Code security turn on Dependabot alerts and Dependabot security updates. The repository's scripts/Set-GitHubBranchPolicies.ps1 does the branch part and also adds branch protection (there is none today).
   - Install Node 24 on your computer.
   - Still open: install the .NET 10 SDK (B21), run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, delete the probe/* branches, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-28 — B23 GitHub check that every database change has its design file
+- Outcome: Done (1 build round)
+- What changed:
+  - EMS's database changes each come in two files. If the second (the "design" file) is missing or misnamed, EMS silently skips that change, and the old checks didn't notice. A new step at the start of the "Database migrations check" now fails, naming the file, if any change is missing its design file, has a mismatched name, or a design file has no matching change.
+  - It passes on all 43 existing changes (36 for EMS, 7 for sign-in). On a throwaway copy with one design file deleted and one misnamed, it failed and named both, before anything else ran.
+  - Two documents that wrongly said this mistake was already caught are corrected.
+- Risk: Low (auto)
+- Tests: all six GitHub checks green; the Tester ran every failing case on spare copies and each gave the right message.
+- Reviewer: approved; four small edge-case notes added to B46.
+- PR: see the B23 pull request into development
+- Needs the CEO:
+  - Delete five throwaway branches on GitHub (the proxy won't let me): probe/b23-designer-check, probe/b01-ci-failure, probe/b02-pending-model, probe/b03-failing-case, probe/b27-misconfigured.
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security (Dependabot has never run).
+  - Still open: install the .NET 10 SDK and Node 24, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
