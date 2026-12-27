@@ -182,6 +182,14 @@ jobs:
       - name: Check out code
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
 
+      # B23: every migration in both Migrations folders has its .Designer.cs, and every Designer has exactly one
+      # [Migration("<its file name>")] and one [DbContext] naming the folder's context. A missing Designer still builds
+      # (the class is partial) and EF then silently skips that migration, which the history checks below cannot see.
+      # Needs no SDK or database, so it runs first and fails fast. Locally: bash .github/scripts/check-migration-designers.sh
+      - name: Migration Designer files (B23)
+        working-directory: ${{ github.workspace }}
+        run: bash .github/scripts/check-migration-designers.sh
+
       # B21: the SDK comes from global.json (repository root: 10.0 band, rollForward latestFeature), so the runner's
       # newer SDKs (for example 11.0.x) are not used.
       - name: Set up .NET 10
@@ -430,6 +438,8 @@ jobs:
           fi
 
           # Migration history: one row per migration class, newest last.
+          # The expected count is the number of [Migration] attributes, so a migration whose Designer is missing is left
+          # out of both numbers; the "Migration Designer files (B23)" step is what catches a missing Designer.
           migrations_dir="$GITHUB_WORKSPACE/EMS.Domain/Database/Migrations"
           expected_count=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | wc -l)
           expected_last=$(grep -h -o '\[Migration("[^"]*")' "$migrations_dir"/*.cs | sed -E 's/.*"([^"]*)".*/\1/' | sort | tail -n 1)
@@ -508,7 +518,8 @@ jobs:
             failed=1
           fi
 
-          # Migration history: one row per [Migration] attribute (catches a missing Designer file), newest last.
+          # Migration history: one row per [Migration] attribute, newest last. It counts attributes, so it cannot see a
+          # migration whose Designer is missing; the "Migration Designer files (B23)" step is what catches that.
           # The UM history table is [dbo].[__EFMigrationsHistory] (CI shows EF keeps it in dbo, not the context's
           # default schema "um"); um is still checked first in case that ever changes.
           history_table=$(query "SELECT CASE WHEN OBJECT_ID(N'[um].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[um].[__EFMigrationsHistory]' WHEN OBJECT_ID(N'[dbo].[__EFMigrationsHistory]', N'U') IS NOT NULL THEN '[dbo].[__EFMigrationsHistory]' ELSE 'missing' END;" | tr -d '\r ')
