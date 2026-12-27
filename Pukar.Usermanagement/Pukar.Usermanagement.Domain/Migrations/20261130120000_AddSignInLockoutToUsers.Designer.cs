@@ -12,7 +12,7 @@ using Pukar.Usermanagement.Domain.Database;
 namespace Pukar.Usermanagement.Domain.Migrations
 {
     [DbContext(typeof(UserManagementDbContext))]
-    [Migration("20261130120000_AddSignInLockoutToUsers")]
+    [Migration("20261130120001_AddSignInLockoutToUsers")]
     partial class AddSignInLockoutToUsers
     {
         /// <inheritdoc />
