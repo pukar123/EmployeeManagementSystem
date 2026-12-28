@@ -259,6 +259,8 @@ A warning (not a refusal) is logged outside Development when `Storage:MovePublic
 
 Prerequisites: the [.NET 10 SDK](https://dotnet.microsoft.com/download) (any 10.0.100 or later 10.0 SDK; `global.json` keeps a newer major SDK from being used), a SQL Server you can reach (Docker, LocalDB or a named instance), Node.js 24 (LTS) or later for `ems-web`, and optionally MongoDB for the Serilog MongoDB sink.
 
+dotnet-ef is a local tool, pinned in `.config/dotnet-tools.json` at the EF Core package version: run `dotnet tool restore` once from the repository root, and again whenever that file changes. After that, `dotnet ef` works from the root or any project folder, with no global install needed (if dotnet-ef is also installed globally, the local version is the one used).
+
 To run the API on your machine (`dotnet run`, environment Development), give it its secrets once with [user secrets](https://learn.microsoft.com/aspnet/core/security/app-secrets). They are stored in your user profile, never in the repository. From the repository root:
 
 ```bash
@@ -299,6 +301,8 @@ Then `dotnet run --project EMS.API --launch-profile http` starts the API, applie
 - **Moving old files.** Files uploaded before private storage lived under `wwwroot/attachments/Employee` and `wwwroot/attachments/Leave`. With `Storage:MovePublicFilesOnStartup=true` (already on in Development and Docker) the API moves them into the private root at start-up, updates each row's stored path and logs one summary line (moved, already private, paths updated, missing, skipped, orphans moved, conflicts). It never overwrites a file and leaves a row unchanged when its file is missing. To run it again, restart the API: a second run moves nothing. To turn it off, set the setting to `false`. Old containers had no volume, so their files cannot be recovered by this step.
 
 ## Database migrations
+
+Run `dotnet tool restore` first (see [Local development](#local-development)) so `dotnet ef` is the pinned version.
 
 **Before** `dotnet ef` or a **full rebuild** of **EMS.API**: **stop the running API** (stop debugging, close the `dotnet run` terminal, or run `powershell -NoProfile -File scripts\stop-ems-api.ps1`). If **EMS.API.exe** is still running, MSBuild usually fails with **MSB3027 / MSB3021** (“cannot copy … file is being used by another process”) because it locks DLLs under `EMS.API\bin\Debug\net10.0\`.
 

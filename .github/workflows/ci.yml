@@ -209,18 +209,37 @@ jobs:
           echo "::add-mask::$key"
           echo "Jwt__SigningKey=$key" >> "$GITHUB_ENV"
 
-      # dotnet-ef is pinned to the EF Core version the projects use (10.0.16). EMS.ArchitectureTests (PlatformVersionTests)
-      # fails if this version, the step name and the EF Core package versions differ.
-      - name: Install dotnet-ef 10.0.16
+      # B24: dotnet-ef comes from the local tool manifest .config/dotnet-tools.json (repository root), which pins it to
+      # the EF Core package version. EMS.ArchitectureTests (PlatformVersionTests) fails if the manifest, the EF Core
+      # packages and the global.json SDK band differ, or if this workflow installs dotnet-ef any other way. The manifest
+      # is found from EMS.API (the EF steps below) and from the root (the B16 step), so their commands are unchanged.
+      - name: Restore .NET local tools
+        working-directory: ${{ github.workspace }}
         run: |
           set +e
-          dotnet tool install --global dotnet-ef --version 10.0.16 > "$RUNNER_TEMP/ef-install.log" 2>&1
+          dotnet tool restore > "$RUNNER_TEMP/ef-install.log" 2>&1
           status=$?
           cat "$RUNNER_TEMP/ef-install.log"
           if [ $status -ne 0 ]; then
-            bash ../.github/scripts/log-annotation.sh "dotnet-ef install failed" "$RUNNER_TEMP/ef-install.log"
+            bash .github/scripts/log-annotation.sh "dotnet tool restore failed" "$RUNNER_TEMP/ef-install.log"
             exit $status
           fi
+
+      # B24: show the dotnet-ef version the EF steps use (run from EMS.API, as they are) and fail if it is not the
+      # manifest's version. The version is read from the manifest, not written a second time here.
+      - name: Check the dotnet-ef version
+        run: |
+          set +e
+          expected=$(python3 -c 'import json; print(json.load(open("../.config/dotnet-tools.json"))["tools"]["dotnet-ef"]["version"])')
+          dotnet ef --version > "$RUNNER_TEMP/ef-version.log" 2>&1
+          status=$?
+          cat "$RUNNER_TEMP/ef-version.log"
+          if [ $status -ne 0 ] || [ -z "$expected" ] || ! grep -qF "$expected" "$RUNNER_TEMP/ef-version.log"; then
+            echo "Expected dotnet-ef ${expected:-(not found in .config/dotnet-tools.json)}." >> "$RUNNER_TEMP/ef-version.log"
+            bash ../.github/scripts/log-annotation.sh "dotnet-ef version differs from .config/dotnet-tools.json" "$RUNNER_TEMP/ef-version.log"
+            exit 1
+          fi
+          echo "::notice title=dotnet-ef::dotnet-ef $(tail -n 1 "$RUNNER_TEMP/ef-version.log" | tr -d '\r') from .config/dotnet-tools.json (run from EMS.API)"
 
       # Compile errors are also annotated by the setup-dotnet problem matcher.
       - name: Restore and build EMS.API (Release)
