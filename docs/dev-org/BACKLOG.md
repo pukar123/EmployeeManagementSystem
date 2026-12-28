@@ -370,12 +370,13 @@ Acceptance:
 - CI passes on development as it stands.
 
 ## B24 — Keep the EF tools version in one place
-Status: Todo
+Status: Done
 Risk: Low
 Areas: ci, backend
 Depends-on: B02
 Sources: Reviewer 2026-11-18 (B02 review)
 Goal: The dotnet-ef version is set separately in the CI workflow from the SDK and about 20 EF package references, so the .NET 10 upgrade (B21) could leave them out of step. Add a local tool manifest (`.config/dotnet-tools.json`) used by CI and developers, and note in B21 that the SDK, EF packages and tool manifest move together.
+Done-note: 2026-12-29 feature/b24-ef-tool-manifest (SQL Server image line was already met in B15/B17)
 Acceptance:
 - (Reviewer 2026-12-26, B21) global.json is now committed (10.0.100, latestFeature); add the dotnet-ef local tool manifest at the same version as the EF packages (10.0.16) and point the docs and CI at it.
 - (Reviewer 2026-12-04, B16) The README and CONTRIBUTING say how to install dotnet-ef (the local tool manifest from this task).
@@ -655,6 +656,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2026-12-29, B24) EF tool manifest tidy-ups: the CI version notice check matches exactly, not a substring (ci.yml:237); invalid manifest JSON fails the test with a clear message instead of throwing; the no-global-install guard also catches other spellings of a global tool install; confirm Dependabot updates .config/dotnet-tools.json once it runs.
 - (Reviewer 2026-12-28, B23) Migration Designer check tidy-ups: read migration ids with `while read` so an id containing a space gives a proper annotation (R7); also recognise qualified or aliased Migration attributes (R6); optionally check that a migration and its Designer share a class name; escape annotation text (also in check-pins.sh); try the script once in Git Bash or macOS bash.
 - (Reviewer and Tester 2026-12-27, B22) Node 24 tidy-ups: a check that flags the npm overrides once @svgr/webpack/svgo no longer need them, and pin the domutils override exactly; write clearMocks into the vitest config explicitly; deny (or approve) the unrs-resolver install script to stop the npm 11 warning; rename vitest.config.ts to .mts; correct CONTRIBUTING and dependabot.yml comments about Dependabot, the default branch and the prod branch to match the real GitHub settings.
 - (Reviewer and Tester 2026-12-26, B21) .NET 10 tidy-ups: extend the non-root USER test to the UM Host Dockerfile; audit restores of projects outside the solution; replace the legacy Microsoft.Extensions.Http.Polly package with the current resilience package; simplify the CI steps the Reviewer marked as overengineered; a test that sends one real email through the MailKit path (e.g. to a local test SMTP server).
