@@ -5,6 +5,10 @@
 # - the two mcr.microsoft.com/mssql/server service images in .github/workflows/ci.yml: keep their digest equal to
 #   docker-compose.yml whenever a docker-compose update changes it;
 # - the Gitleaks version and SHA-256 in the "Secret scan" job.
+#
+# The dotnet-ef local tool (.config/dotnet-tools.json, B24) is expected to be updated by the nuget ecosystem below (to
+# confirm on the first Dependabot run) and moves in the dotnet-platform group with the EF Core packages. If Dependabot
+# turns out not to update the manifest, update it by hand in the same change as the EF Core packages.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -45,9 +49,9 @@ updates:
     commit-message:
       prefix: "deps(api)"
     groups:
-      # EF Core, ASP.NET Core and Microsoft.Extensions move in step with .NET 10.
+      # EF Core, ASP.NET Core, Microsoft.Extensions and the dotnet-ef local tool move in step with .NET 10.
       dotnet-platform:
-        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*", "Microsoft.Bcl.Cryptography"]
+        patterns: ["Microsoft.EntityFrameworkCore*", "Microsoft.AspNetCore*", "Microsoft.Extensions*", "Microsoft.Bcl.Cryptography", "dotnet-ef"]
       identity-model:
         patterns: ["Microsoft.IdentityModel*", "System.IdentityModel*"]
       test-tools:
@@ -64,6 +68,8 @@ updates:
       - dependency-name: "Microsoft.Extensions*"
         update-types: ["version-update:semver-major"]
       - dependency-name: "Microsoft.Bcl.Cryptography"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "dotnet-ef"
         update-types: ["version-update:semver-major"]
 
   - package-ecosystem: github-actions

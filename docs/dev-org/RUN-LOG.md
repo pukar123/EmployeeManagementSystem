@@ -368,3 +368,19 @@
   - Delete five throwaway branches on GitHub (the proxy won't let me): probe/b23-designer-check, probe/b01-ci-failure, probe/b02-pending-model, probe/b03-failing-case, probe/b27-misconfigured.
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security (Dependabot has never run).
   - Still open: install the .NET 10 SDK and Node 24, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-29 — B24 Keep the database tool's version in one place
+- Outcome: Done (1 build round)
+- What changed:
+  - The database tool (dotnet-ef) used for database changes is now listed with its exact version in one project file. Your computer and the GitHub checks both install it with one command, `dotnet tool restore`, instead of the checks installing their own copy.
+  - An existing test now checks that file against the database packages, so the tool, the packages and the .NET version can't drift apart; it was shown to fail when they did.
+  - The README and contributor guide explain the one-time `dotnet tool restore`.
+  - The other item on this task (locking the database server version used by the checks) was already done earlier.
+- Risk: Low (auto)
+- Tests: all six GitHub checks green first time.
+- Reviewer: approved; three small notes added to B46.
+- PR: see the B24 pull request into development
+- Needs the CEO:
+  - On your computer, run `dotnet tool restore` once in the project folder (after installing the .NET 10 SDK).
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: install Node 24, delete the probe/* branches on GitHub, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.

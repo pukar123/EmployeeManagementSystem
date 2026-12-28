@@ -6,9 +6,10 @@ namespace EMS.ArchitectureTests;
 
 /// <summary>
 /// B21 static checks: every project targets the same .NET version, the EF Core, ASP.NET Core and
-/// Microsoft.Extensions packages (and the Microsoft.Bcl.Cryptography pin) move together on one version, the CI dotnet-ef tool and both model snapshots use
-/// that version (B24's "the SDK, EF packages and tool manifest move together"), and both .NET Dockerfiles use the
-/// same .NET images, pinned by digest.
+/// Microsoft.Extensions packages (and the Microsoft.Bcl.Cryptography pin) move together on one version, both model
+/// snapshots use that version, and both .NET Dockerfiles use the same .NET images, pinned by digest. B24: the dotnet-ef
+/// local tool manifest (.config/dotnet-tools.json) pins dotnet-ef to that version and the global.json SDK band, and CI
+/// restores dotnet-ef from the manifest instead of installing it, so the SDK, EF packages and tool manifest move together.
 /// </summary>
 public sealed class PlatformVersionTests
 {
@@ -19,8 +20,6 @@ public sealed class PlatformVersionTests
         Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", ".."));
 
     private static readonly Regex PlatformPackage = new(@"^Microsoft\.((EntityFrameworkCore|AspNetCore|Extensions)(\.|$)|Bcl\.Cryptography$)");
-    private static readonly Regex EfToolInstall = new(@"dotnet tool install --global dotnet-ef --version (?<version>\S+)");
-    private static readonly Regex EfToolStepName = new(@"(?m)^\s*- name: Install dotnet-ef (?<version>\S+)\s*$");
     private static readonly Regex SnapshotProductVersion = new(@"HasAnnotation\(""ProductVersion"", ""(?<version>[^""]+)""\)");
     private static readonly Regex DotNetFrom = new(@"(?m)^FROM (?<image>mcr\.microsoft\.com/dotnet/(?<kind>sdk|aspnet):(?<tag>[^@\s]+))@sha256:(?<digest>[0-9a-f]{64}) AS \w+\s*$");
 
@@ -94,19 +93,51 @@ public sealed class PlatformVersionTests
     }
 
     [Test]
-    public void CiDotnetEfTool_MatchesTheEfCorePackages()
+    public void DotnetToolsManifest_PinsDotnetEfToTheEfCorePackages()
     {
-        var workflow = File.ReadAllText(Path.Combine(RepoRoot, ".github", "workflows", "ci.yml"));
-        var installs = EfToolInstall.Matches(workflow).Select(m => m.Groups["version"].Value).ToList();
-        var stepNames = EfToolStepName.Matches(workflow).Select(m => m.Groups["version"].Value).ToList();
+        var path = Path.Combine(RepoRoot, ".config", "dotnet-tools.json");
+        Assert.That(File.Exists(path), Is.True, ".config/dotnet-tools.json is missing: dotnet-ef must be pinned in the local tool manifest.");
+
+        using var document = JsonDocument.Parse(File.ReadAllText(path));
+        var root = document.RootElement;
+        var isRoot = root.TryGetProperty("isRoot", out var isRootValue) && isRootValue.ValueKind == JsonValueKind.True;
+        Assert.That(isRoot, Is.True, ".config/dotnet-tools.json must set \"isRoot\": true.");
+
+        var hasTool = root.TryGetProperty("tools", out var tools) && tools.ValueKind == JsonValueKind.Object
+                      && tools.TryGetProperty("dotnet-ef", out _);
+        Assert.That(hasTool, Is.True, ".config/dotnet-tools.json must have a \"tools\" entry \"dotnet-ef\".");
+
+        var tool = tools.GetProperty("dotnet-ef");
+        var manifestVersion = tool.TryGetProperty("version", out var versionValue) && versionValue.ValueKind == JsonValueKind.String
+            ? versionValue.GetString()
+            : null;
+        var rollForward = tool.TryGetProperty("rollForward", out var rollForwardValue) ? rollForwardValue.ValueKind : JsonValueKind.False;
         var version = PlatformVersion();
+
+        using var globalJson = JsonDocument.Parse(File.ReadAllText(Path.Combine(RepoRoot, "global.json")));
+        var sdkVersion = globalJson.RootElement.GetProperty("sdk").GetProperty("version").GetString() ?? "";
+        var sdkBand = string.Join('.', sdkVersion.Split('.').Take(2)) + ".";
 
         Assert.Multiple(() =>
         {
-            Assert.That(installs, Is.Not.Empty, "ci.yml must install dotnet-ef with --version.");
-            Assert.That(installs, Is.All.EqualTo(version), "The CI dotnet-ef version must equal the EF Core package version.");
-            Assert.That(stepNames, Is.Not.Empty, "The CI step must be named \"Install dotnet-ef <version>\".");
-            Assert.That(stepNames, Is.All.EqualTo(version), "The CI step name must show the dotnet-ef version.");
+            Assert.That(manifestVersion, Is.EqualTo(version),
+                $"dotnet-ef in .config/dotnet-tools.json is {manifestVersion ?? "(no version)"} but the EF Core packages are {version}: move them together.");
+            Assert.That(manifestVersion, Does.StartWith(sdkBand),
+                $"dotnet-ef {manifestVersion ?? "(no version)"} must be on the global.json SDK band {sdkBand}x ({sdkVersion}).");
+            Assert.That(rollForward, Is.EqualTo(JsonValueKind.False), "dotnet-ef must not roll forward (\"rollForward\" false or missing).");
+        });
+    }
+
+    [Test]
+    public void CiWorkflow_RestoresDotnetEfFromTheManifest()
+    {
+        var workflow = File.ReadAllText(Path.Combine(RepoRoot, ".github", "workflows", "ci.yml"));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(workflow, Does.Contain("dotnet tool restore"), "ci.yml must restore dotnet-ef from .config/dotnet-tools.json (dotnet tool restore).");
+            Assert.That(workflow, Does.Not.Contain("dotnet tool install"),
+                "ci.yml must not use dotnet tool install: dotnet-ef comes from .config/dotnet-tools.json only, so there is one version.");
         });
     }
 
