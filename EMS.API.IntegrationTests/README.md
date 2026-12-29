@@ -127,7 +127,19 @@ yield return Case("B04-14", TestUsers.Admin, HttpMethod.Post, "/api/Departments"
 
 A denied case needs no body: authorisation runs before model binding, so the request is refused first.
 
-`ExpectStatusAsync(user, method, path, expected, body)` takes the same optional body in a normal `[Test]`.
+With a file upload (B26). Pass an `UploadBody` instead of a JSON body; it is sent as `multipart/form-data`, the same shape the web client sends. Take the file bytes from `Harness/UploadTestFiles.cs` (`UploadBody.Pdf` uses `UploadTestFiles.Pdf`), and give every allowed upload its own file name:
+
+```csharp
+yield return Case("B26-01", TestUsers.Admin, HttpMethod.Post, "/api/Documents", HttpStatusCode.Created,
+    UploadBody.Pdf("b26-01 contract.pdf", "B26-01",
+        ("employeeId", E1.ToString(CultureInfo.InvariantCulture)),
+        ("documentTypeId", DocumentAccessSeed.TypeContract.ToString(CultureInfo.InvariantCulture)),
+        ("name", "B26-01 upload")));
+```
+
+Use `new UploadBody(files, fields)` with `UploadFilePart` for other file types or more than one file. The request content is built fresh for every send, so one `UploadBody` can be sent more than once. Never pass a `MultipartFormDataContent` (or any `HttpContent`) as the body: the case fails before sending. Uploaded files land under `Factory.PrivateRootPath` (documents, leave attachments) or `Factory.WebRootPath` (public logos), never in the repository. Tests that check stored bytes, file names or download headers keep their own helpers (`SafeUploadTests`, `FileStorageTests`).
+
+`ExpectStatusAsync(user, method, path, expected, body)` takes the same optional body (JSON or `UploadBody`) in a normal `[Test]`.
 
 To check the response body as well, write a normal `[Test]` that calls `ExpectStatusAsync(...)` (it returns the body) and then `ParseJson(...)`. See the C4 to C6 tests for examples.
 

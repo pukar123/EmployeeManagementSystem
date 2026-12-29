@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Net;
-using System.Net.Http.Headers;
-using System.Text;
 using System.Text.Json;
 using EMS.API.IntegrationTests.Harness;
 using EMS.Application.DTOs.Document;
@@ -142,6 +140,14 @@ public sealed class DocumentAccessTests : AccessTestFixture
 
         // B09-22: document types stay open to every signed-in user.
         yield return Case("B09-22", EmployeeE1, HttpMethod.Get, Types, HttpStatusCode.OK);
+
+        // B26-01 to B26-03: an upload is one row, sent as multipart/form-data. The allowed row adds its own document.
+        yield return Case("B26-01", admin, HttpMethod.Post, List, HttpStatusCode.Created,
+            DocumentUpload(E1, "B26-01 upload", "b26-01 contract.pdf"));
+        yield return Case("B26-02", EmployeeE1, HttpMethod.Post, List, HttpStatusCode.Forbidden,
+            DocumentUpload(E1, "B26-02 upload", "b26-02 contract.pdf"));
+        yield return Case("B26-03", TestUsers.Anonymous, HttpMethod.Post, List, HttpStatusCode.Unauthorized,
+            DocumentUpload(E1, "B26-03 upload", "b26-03 contract.pdf"));
     }
 
     [TestCaseSource(nameof(StatusCases))]
@@ -188,18 +194,19 @@ public sealed class DocumentAccessTests : AccessTestFixture
     [Test]
     public async Task B09_03_UploadByNonDocumentAdmin_IsRefusedAndWritesNothing()
     {
+        // B26-02: the same upload body as the rows, with the "nothing written" checks after it.
         foreach (var user in new[] { EmployeeE1, ManagerM1, DirectoryEditor, TestUsers.NoRole })
         {
             var rowsBefore = await DocumentCountAsync();
             var filesBefore = CountPrivateFiles();
 
-            var (status, body) = await UploadAsync(user, E1, $"b09-03 {user.Description}.pdf", "B09-03 content");
+            await ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Forbidden,
+                DocumentUpload(E1, "B09 upload", $"b09-03 {user.Description}.pdf"));
 
             var rowsAfter = await DocumentCountAsync();
             var filesAfter = CountPrivateFiles();
             Assert.Multiple(() =>
             {
-                Assert.That(status, Is.EqualTo(HttpStatusCode.Forbidden), $"{user.Description} -> POST {List}: body starts {Preview(body)}");
                 Assert.That(rowsAfter, Is.EqualTo(rowsBefore), $"{user.Description}: no Document row may be created.");
                 Assert.That(filesAfter, Is.EqualTo(filesBefore), $"{user.Description}: no file may be written under the private root.");
             });
@@ -234,8 +241,8 @@ public sealed class DocumentAccessTests : AccessTestFixture
     public async Task B09_18_DocumentOfficerUpload_IsCreatedInThePrivateRoot()
     {
         var user = OfficerUnlinked;
-        var (status, body) = await UploadAsync(user, E1, "b09-18 contract.pdf", "B09-18 content");
-        Assert.That(status, Is.EqualTo(HttpStatusCode.Created), $"{user.Description} -> POST {List}: body starts {Preview(body)}");
+        var body = await ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Created,
+            DocumentUpload(E1, "B09 upload", "b09-18 contract.pdf"));
 
         var json = ParseJson(body, user, HttpMethod.Post, List);
         var id = json.GetProperty("id").GetInt32();
@@ -429,6 +436,60 @@ public sealed class DocumentAccessTests : AccessTestFixture
         });
     }
 
+    [Test]
+    public async Task B26_06_OneUploadBody_SentTwice_ReachesTheApiInFullBothTimes()
+    {
+        var user = TestUsers.Admin;
+        var upload = DocumentUpload(E1, "B26-06 upload", "b26-06 contract.pdf");
+        var expectedBytes = upload.Files[0].Bytes;
+
+        var first = await ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Created, upload);
+        var second = await ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Created, upload);
+
+        var ids = new[] { first, second }
+            .Select(body => ParseJson(body, user, HttpMethod.Post, List).GetProperty("id").GetInt32())
+            .ToArray();
+        var storedKeys = await Factory.QueryDatabaseAsync(db => db.Documents.AsNoTracking()
+            .Where(d => ids.Contains(d.Id)).Select(d => d.StoredRelativePath).ToListAsync());
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ids[1], Is.Not.EqualTo(ids[0]), "Each send must create its own document.");
+            Assert.That(storedKeys, Has.Count.EqualTo(2));
+            foreach (var key in storedKeys)
+                Assert.That(File.ReadAllBytes(PrivatePath(key)), Is.EqualTo(expectedBytes), $"{key} must hold the whole file.");
+        });
+    }
+
+    [Test]
+    public void B26_07_RawHttpContentAsJsonBody_FailsBeforeSending()
+    {
+        using var raw = new MultipartFormDataContent();
+
+        // Sent at all, this anonymous POST would get the expected 401 and pass, so a failure shows nothing was sent.
+        var failure = Assert.ThrowsAsync<AssertionException>(() =>
+            ExpectStatusAsync(TestUsers.Anonymous, HttpMethod.Post, List, HttpStatusCode.Unauthorized, raw));
+
+        Assert.That(failure!.Message, Does.Contain(nameof(UploadBody)).And.Contain(nameof(MultipartFormDataContent)));
+    }
+
+    [Test]
+    public void B26_08_UploadWithWrongExpectedStatus_HasAReadableFailure()
+    {
+        var user = TestUsers.Admin;
+        var upload = DocumentUpload(E1, "B26-08 upload", "b26-08 contract.pdf");
+
+        var failure = Assert.ThrowsAsync<AssertionException>(() =>
+            ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Forbidden, upload));
+
+        Assert.That(failure!.Message, Does.Contain(user.Description)
+            .And.Contain($"POST {List}")
+            .And.Contain("(with file upload: b26-08 contract.pdf)")
+            .And.Contain("expected 403 Forbidden")
+            .And.Contain("got 201 Created")
+            .And.Contain("Body starts: {"));
+    }
+
     private static IEnumerable<TestCaseData> EligibilityCases()
     {
         yield return new TestCaseData(TestUsers.Admin, true).SetName("B09-41 Admin canManageAllDocuments is true");
@@ -472,21 +533,13 @@ public sealed class DocumentAccessTests : AccessTestFixture
         return ParseJson(body, user, HttpMethod.Get, path);
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> UploadAsync(TestUser user, int employeeId, string fileName, string content)
-    {
-        using var client = Factory.CreateClientAs(user);
-        using var form = new MultipartFormDataContent();
-        form.Add(new StringContent(employeeId.ToString(CultureInfo.InvariantCulture)), "employeeId");
-        form.Add(new StringContent(DocumentAccessSeed.TypeContract.ToString(CultureInfo.InvariantCulture)), "documentTypeId");
-        form.Add(new StringContent("B09 upload"), "name");
-        // B10: a real minimal PDF (text sent as application/pdf is now refused by the upload checker).
-        var file = new ByteArrayContent(UploadTestFiles.Pdf(content));
-        file.Headers.ContentType = new MediaTypeHeaderValue("application/pdf");
-        form.Add(file, "file", fileName);
-
-        using var response = await client.PostAsync(List, form);
-        return (response.StatusCode, await response.Content.ReadAsStringAsync());
-    }
+    // B26: a document upload as plain data. B10: the file is a real minimal PDF (text sent as application/pdf is
+    // refused by the upload checker); the file name goes in the PDF too, so each upload's bytes are distinct.
+    private static UploadBody DocumentUpload(int employeeId, string name, string fileName)
+        => UploadBody.Pdf(fileName, fileName,
+            ("employeeId", employeeId.ToString(CultureInfo.InvariantCulture)),
+            ("documentTypeId", DocumentAccessSeed.TypeContract.ToString(CultureInfo.InvariantCulture)),
+            ("name", name));
 
     private Task<int> DocumentCountAsync()
         => Factory.QueryDatabaseAsync(db => db.Documents.AsNoTracking().CountAsync());
@@ -514,7 +567,4 @@ public sealed class DocumentAccessTests : AccessTestFixture
     private static string One(int id) => $"{List}/{id}";
 
     private static string FileOf(int id) => $"{List}/{id}/file";
-
-    private static string Preview(string body)
-        => string.IsNullOrEmpty(body) ? "(empty)" : body.Length <= 400 ? body : body[..400] + "...";
 }

@@ -40,6 +40,7 @@ public static class LeaveAccessSeed
     public const int RequestE1ApproveManager = 9608;  // R_E1_Approve_M1
     public const int RequestE1ApproveOfficer = 9609;  // R_E1_Approve_Officer
     public const int RequestE2Own = 9610;             // R_E2_Own
+    public const int RequestE1UploadSelf = 9611;      // R_E1_Upload_Self (B26-04, B26-05)
 
     public const int AttachmentE1 = 9701;              // A_E1 on R_E1_Read
     public const int AttachmentE2 = 9702;              // A_E2 on R_E2_Read
@@ -51,6 +52,7 @@ public static class LeaveAccessSeed
     [
         RequestE1Read, RequestE2Read, RequestE1CancelSelf, RequestE1CancelOfficer, RequestE1CancelAdmin,
         RequestE1UpdateSelf, RequestE1UpdateOfficer, RequestE1ApproveManager, RequestE1ApproveOfficer, RequestE2Own,
+        RequestE1UploadSelf,
     ];
 
     /// <summary>
