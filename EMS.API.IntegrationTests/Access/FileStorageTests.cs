@@ -132,6 +132,23 @@ public sealed class FileStorageTests : AccessTestFixture
     }
 
     [Test]
+    public void Harness_UsesTheFactorysTemporaryPrivateRoot()
+    {
+        // B26-09: the root the host resolved from Storage:PrivateRoot (documents and leave attachments).
+        var hostRoot = Factory.Services.GetRequiredService<EMS.API.Services.PrivateFileStore>().RootPath;
+        var factoryRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Factory.PrivateRootPath));
+        var repositoryRoot = FindRepositoryRoot();
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hostRoot, Is.EqualTo(factoryRoot),
+                "The test host must use the factory's temporary private root, never EMS.API/App_Data/private.");
+            Assert.That(hostRoot.StartsWith(repositoryRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase),
+                Is.False, $"The private root '{hostRoot}' must not be inside the repository '{repositoryRoot}'.");
+        });
+    }
+
+    [Test]
     public async Task B08_01_OldPublicLeaveUrl_Returns404()
     {
         WriteFile(WebPath("attachments/Leave/8801/x.txt"), "planted");
@@ -492,4 +509,17 @@ public sealed class FileStorageTests : AccessTestFixture
 
     private static string Preview(string body)
         => string.IsNullOrEmpty(body) ? "(empty)" : body.Length <= 400 ? body : body[..400] + "...";
+
+    // The folder holding EmployeeManagementSystem.sln, found from the test assembly's folder (read only).
+    private static string FindRepositoryRoot()
+    {
+        for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder is not null; folder = folder.Parent)
+        {
+            if (File.Exists(Path.Combine(folder.FullName, "EmployeeManagementSystem.sln")))
+                return Path.TrimEndingDirectorySeparator(folder.FullName);
+        }
+
+        Assert.Fail($"No EmployeeManagementSystem.sln above {AppContext.BaseDirectory}.");
+        throw new InvalidOperationException();
+    }
 }

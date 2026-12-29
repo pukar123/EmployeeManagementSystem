@@ -31,6 +31,7 @@ public sealed class LeaveAccessTests : AccessTestFixture
     private const string Eligibility = "/api/EmployeePortal/eligibility";
     private const string LedgerConsistency = "/api/LeaveLedger/consistency";
     private const string LedgerBackfill = "/api/LeaveLedger/backfill";
+    private const string LeaveAttachments = "/api/LeaveAttachments";
 
     private string _privateRoot = string.Empty;
 
@@ -83,6 +84,12 @@ public sealed class LeaveAccessTests : AccessTestFixture
             UpdateFor(LeaveAccessSeed.RequestE1UpdateSelf));
         yield return Case("B06-05", leaveUser, HttpMethod.Post, Cancel(LeaveAccessSeed.RequestE1CancelSelf), HttpStatusCode.OK);
         yield return Case("B06-05", leaveUser, HttpMethod.Delete, Attachment(LeaveAccessSeed.AttachmentE1DeleteSelf), HttpStatusCode.NoContent);
+
+        // B26-04 and B26-05: uploads are rows too. E1 attaches to their own pending request; E2 may not.
+        yield return Case("B26-04", leaveUser, HttpMethod.Post, LeaveAttachments, HttpStatusCode.OK,
+            AttachmentUpload(LeaveAccessSeed.RequestE1UploadSelf, "b26-04 evidence.pdf"));
+        yield return Case("B26-05", TestUsers.Employee(TestSeed.E2), HttpMethod.Post, LeaveAttachments, HttpStatusCode.Forbidden,
+            AttachmentUpload(LeaveAccessSeed.RequestE1UploadSelf, "b26-05 evidence.pdf"));
 
         // B06-06: self needs no menu at all.
         yield return Case("B06-06", EmployeeE1, HttpMethod.Get, Balances(E1), HttpStatusCode.OK);
@@ -317,24 +324,13 @@ public sealed class LeaveAccessTests : AccessTestFixture
         });
     }
 
-    private async Task ExpectUploadStatusAsync(TestUser user, int leaveRequestId, HttpStatusCode expected)
-    {
-        const string path = "/api/LeaveAttachments";
-        using var client = Factory.CreateClientAs(user);
-        using var form = new MultipartFormDataContent();
-        form.Add(new StringContent(leaveRequestId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "leaveRequestId");
-        // B10: a real minimal PDF (text files are no longer accepted as leave attachments).
-        var file = new ByteArrayContent(UploadTestFiles.Pdf("B06 uploaded evidence"));
-        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/pdf");
-        form.Add(file, "file", "b06-upload.pdf");
+    private Task ExpectUploadStatusAsync(TestUser user, int leaveRequestId, HttpStatusCode expected)
+        => ExpectStatusAsync(user, HttpMethod.Post, LeaveAttachments, expected, AttachmentUpload(leaveRequestId, "b06-upload.pdf"));
 
-        using var response = await client.PostAsync(path, form);
-        var body = await response.Content.ReadAsStringAsync();
-
-        Assert.That(response.StatusCode, Is.EqualTo(expected),
-            $"{user.Description} -> POST {path} (upload to request {leaveRequestId}): expected {(int)expected} {expected}, " +
-            $"got {(int)response.StatusCode} {response.StatusCode}. Body starts: {(body.Length > 400 ? body[..400] : body)}");
-    }
+    // B26: a leave attachment upload as plain data. B10: a real minimal PDF (text files are no longer accepted).
+    private static UploadBody AttachmentUpload(int leaveRequestId, string fileName)
+        => UploadBody.Pdf(fileName, "B06 uploaded evidence",
+            ("leaveRequestId", leaveRequestId.ToString(System.Globalization.CultureInfo.InvariantCulture)));
 
     private async Task AssertAttachmentE2StillStoredAsync(TestUser user)
     {

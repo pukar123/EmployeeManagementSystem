@@ -66,7 +66,9 @@ public abstract class AccessTestFixture
 
     /// <summary>
     /// Sends the request as <paramref name="user"/> and asserts the status code.
-    /// <paramref name="body"/>, when given, is sent as JSON in the same shape the web client sends.
+    /// <paramref name="body"/>, when given, is sent in the same shape the web client sends: an <see cref="UploadBody"/>
+    /// as <c>multipart/form-data</c> (B26), anything else as JSON. Raw <see cref="HttpContent"/> is refused before
+    /// sending (see <see cref="SendCaseAsync"/>).
     /// Returns the response body so the test can check fields in it.
     /// </summary>
     protected async Task<string> ExpectStatusAsync(
@@ -76,27 +78,65 @@ public abstract class AccessTestFixture
         HttpStatusCode expected,
         object? body = null)
     {
-        using var client = Factory.CreateClientAs(user);
-        using var request = new HttpRequestMessage(method, path);
-        if (body is not null)
-            request.Content = JsonContent.Create(body, body.GetType(), options: ApiJson);
+        var (status, responseBody) = await SendCaseAsync(user, method, path, body);
 
-        using var response = await client.SendAsync(request);
-        var responseBody = await response.Content.ReadAsStringAsync();
-
-        Assert.That(
-            response.StatusCode,
-            Is.EqualTo(expected),
-            $"{user.Description} -> {method} {path}{(body is null ? string.Empty : " (with JSON body)")}: " +
-            $"expected {(int)expected} {expected}, got {(int)response.StatusCode} {response.StatusCode}. " +
-            $"Body starts: {Preview(responseBody)}");
+        Assert.That(status, Is.EqualTo(expected), StatusMessage(user, method, path, body, expected, status, responseBody));
 
         return responseBody;
     }
 
     /// <summary>
+    /// Sends one case's request without checking the status (B26). <see cref="ExpectStatusAsync"/> uses it; call it
+    /// directly only to test the harness itself. Throws <see cref="ArgumentException"/> before sending when
+    /// <paramref name="body"/> is raw <see cref="HttpContent"/>, which would otherwise be serialised as JSON.
+    /// </summary>
+    protected async Task<(HttpStatusCode Status, string Body)> SendCaseAsync(
+        TestUser user,
+        HttpMethod method,
+        string path,
+        object? body = null)
+    {
+        if (body is HttpContent)
+        {
+            throw new ArgumentException(
+                $"{user.Description} -> {method} {path}: the body is a {body.GetType().Name}, which would be sent as JSON. " +
+                $"Pass an {nameof(UploadBody)} for a file upload (or the API's request model for JSON).",
+                nameof(body));
+        }
+
+        using var client = Factory.CreateClientAs(user);
+        using var request = new HttpRequestMessage(method, path);
+        request.Content = body switch
+        {
+            null => null,
+            UploadBody upload => upload.ToContent(),
+            _ => JsonContent.Create(body, body.GetType(), options: ApiJson),
+        };
+
+        using var response = await client.SendAsync(request);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    /// <summary>
+    /// The message a failed status check reports: who, method and path, the kind of body (and file names for an
+    /// upload), expected and actual status, and the start of the response body.
+    /// </summary>
+    protected static string StatusMessage(
+        TestUser user,
+        HttpMethod method,
+        string path,
+        object? body,
+        HttpStatusCode expected,
+        HttpStatusCode actual,
+        string responseBody)
+        => $"{user.Description} -> {method} {path}{BodyNote(body)}: " +
+           $"expected {(int)expected} {expected}, got {(int)actual} {actual}. " +
+           $"Body starts: {Preview(responseBody)}";
+
+    /// <summary>
     /// One row for a <c>[TestCaseSource]</c> status test: user, method and path, expected status, and an
-    /// optional JSON body. The test method receives (user, method, path, expected, body).
+    /// optional body (a JSON request model, or an <see cref="UploadBody"/> for a file upload).
+    /// The test method receives (user, method, path, expected, body).
     /// </summary>
     protected static TestCaseData Case(
         string id,
@@ -106,7 +146,7 @@ public abstract class AccessTestFixture
         HttpStatusCode expected,
         object? body = null)
         => new TestCaseData(user, method, path, expected, body)
-            .SetName($"{id} {TestName(user.Description)} {method} {TestName(path)} returns {(int)expected}");
+            .SetName($"{id} {TestName(user.Description)} {method} {TestName(path)}{UploadName(body)} returns {(int)expected}");
 
     /// <summary>Parses a JSON response body, failing with a readable message if it is not JSON.</summary>
     protected static JsonElement ParseJson(string body, TestUser user, HttpMethod method, string path)
@@ -131,6 +171,23 @@ public abstract class AccessTestFixture
     // Test names avoid brackets and dots, which test runners read as parameters and namespaces.
     private static string TestName(string text)
         => text.Replace("(", string.Empty).Replace(")", string.Empty).Replace(".", "_");
+
+    // B26: upload rows name their files, without the brackets, dots and commas a file name may hold.
+    private static string UploadName(object? body)
+    {
+        if (body is not UploadBody upload)
+            return string.Empty;
+
+        var files = TestName(upload.FileNames).Replace("[", string.Empty).Replace("]", string.Empty).Replace(",", string.Empty);
+        return $" with upload {files}";
+    }
+
+    private static string BodyNote(object? body) => body switch
+    {
+        null => string.Empty,
+        UploadBody upload => $" (with file upload: {upload.FileNames})",
+        _ => " (with JSON body)",
+    };
 
     private static string Preview(string body)
     {

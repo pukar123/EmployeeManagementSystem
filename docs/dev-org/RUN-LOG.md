@@ -384,3 +384,17 @@
   - On your computer, run `dotnet tool restore` once in the project folder (after installing the .NET 10 SDK).
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
   - Still open: install Node 24, delete the probe/* branches on GitHub, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-30 — B26 Test harness: request bodies and file uploads
+- Outcome: Done (1 build round)
+- What changed:
+  - The automatic "who can do what" tests could already send requests with data and never write into the project folders (both done in earlier tasks). The one gap was file uploads: these tests can now include a file upload as part of an access check, built fresh each time, with clear messages when something fails.
+  - The existing document and leave upload tests now use it; they still send the same files and expect the same answers.
+  - Only test code changed; nothing in EMS itself.
+- Risk: Low (auto)
+- Tests: all six GitHub checks green; 9 new harness tests.
+- Reviewer: approved; small notes added to B46.
+- PR: see the B26 pull request into development
+- Needs the CEO:
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches on GitHub, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
