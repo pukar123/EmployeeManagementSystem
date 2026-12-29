@@ -398,12 +398,13 @@ Acceptance:
 - The test-only `Cors:0` setting is gone and all tests stay green.
 
 ## B26 — Test harness: request bodies and a temporary file area
-Status: Todo
+Status: Done
 Risk: Low
 Areas: backend
 Depends-on: B03
 Sources: Reviewer 2026-11-19 (B03 review)
 Goal: The "who can do what" tests can only send requests without a body, and the test API writes into the source tree's `EMS.API/wwwroot`. Add support for JSON and file-upload bodies in access cases, and point the test API at a temporary folder that is cleaned up, before the document and upload tasks (B08–B10). If B04 already adds body support, only the file area remains.
+Done-note: 2026-12-30 feature/b26-harness-uploads (JSON bodies and temporary folders were already in place; added upload bodies)
 Acceptance:
 - (2026-11-24) The temporary file area part was delivered in B08 (each test factory gets temporary web and private folders); only request-body extras remain if any.
 - An access case can send a JSON body and a file upload.
@@ -656,6 +657,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2026-12-30, B26) Test harness tidy-ups: a failed leave upload in LeaveAccessTests says which request it was for again (LeaveAccessTests.cs:327), and the other small notes in the B26 review.
 - (Reviewer 2026-12-29, B24) EF tool manifest tidy-ups: the CI version notice check matches exactly, not a substring (ci.yml:237); invalid manifest JSON fails the test with a clear message instead of throwing; the no-global-install guard also catches other spellings of a global tool install; confirm Dependabot updates .config/dotnet-tools.json once it runs.
 - (Reviewer 2026-12-28, B23) Migration Designer check tidy-ups: read migration ids with `while read` so an id containing a space gives a proper annotation (R7); also recognise qualified or aliased Migration attributes (R6); optionally check that a migration and its Designer share a class name; escape annotation text (also in check-pins.sh); try the script once in Git Bash or macOS bash.
 - (Reviewer and Tester 2026-12-27, B22) Node 24 tidy-ups: a check that flags the npm overrides once @svgr/webpack/svgo no longer need them, and pin the domutils override exactly; write clearMocks into the vitest config explicitly; deny (or approve) the unrs-resolver install script to stop the npm 11 warning; rename vitest.config.ts to .mts; correct CONTRIBUTING and dependabot.yml comments about Dependabot, the default branch and the prod branch to match the real GitHub settings.
