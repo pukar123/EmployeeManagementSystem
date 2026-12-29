@@ -137,7 +137,7 @@ yield return Case("B26-01", TestUsers.Admin, HttpMethod.Post, "/api/Documents", 
         ("name", "B26-01 upload")));
 ```
 
-Use `new UploadBody(files, fields)` with `UploadFilePart` for other file types or more than one file. The request content is built fresh for every send, so one `UploadBody` can be sent more than once. Never pass a `MultipartFormDataContent` (or any `HttpContent`) as the body: the case fails before sending. Uploaded files land under `Factory.PrivateRootPath` (documents, leave attachments) or `Factory.WebRootPath` (public logos), never in the repository. Tests that check stored bytes, file names or download headers keep their own helpers (`SafeUploadTests`, `FileStorageTests`).
+Use `new UploadBody(files, fields)` with `UploadFilePart` for other file types or more than one file. The request content is built fresh for every send, so one `UploadBody` can be sent more than once. Never pass a `MultipartFormDataContent` (or any `HttpContent`) as the body: the case fails with an `ArgumentException` before anything is sent. Uploaded files land under `Factory.PrivateRootPath` (documents, leave attachments) or `Factory.WebRootPath` (public logos), never in the repository. Tests that check stored bytes, file names or download headers keep their own helpers (`SafeUploadTests`, `FileStorageTests`).
 
 `ExpectStatusAsync(user, method, path, expected, body)` takes the same optional body (JSON or `UploadBody`) in a normal `[Test]`.
 

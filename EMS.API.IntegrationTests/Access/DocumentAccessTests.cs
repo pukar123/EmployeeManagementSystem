@@ -466,28 +466,34 @@ public sealed class DocumentAccessTests : AccessTestFixture
     {
         using var raw = new MultipartFormDataContent();
 
-        // Sent at all, this anonymous POST would get the expected 401 and pass, so a failure shows nothing was sent.
-        var failure = Assert.ThrowsAsync<AssertionException>(() =>
+        // Sent at all, this anonymous POST would get the expected 401 and pass, so the exception shows nothing was sent.
+        var failure = Assert.ThrowsAsync<ArgumentException>(() =>
             ExpectStatusAsync(TestUsers.Anonymous, HttpMethod.Post, List, HttpStatusCode.Unauthorized, raw));
 
         Assert.That(failure!.Message, Does.Contain(nameof(UploadBody)).And.Contain(nameof(MultipartFormDataContent)));
     }
 
     [Test]
-    public void B26_08_UploadWithWrongExpectedStatus_HasAReadableFailure()
+    public async Task B26_08_UploadWithWrongExpectedStatus_HasAReadableFailure()
     {
+        // NUnit marks a test failed as soon as an assertion fails, even if the exception is caught, so this test
+        // sends the row and builds the failure message ExpectStatusAsync would report for a wrong expected 403.
         var user = TestUsers.Admin;
         var upload = DocumentUpload(E1, "B26-08 upload", "b26-08 contract.pdf");
 
-        var failure = Assert.ThrowsAsync<AssertionException>(() =>
-            ExpectStatusAsync(user, HttpMethod.Post, List, HttpStatusCode.Forbidden, upload));
+        var (status, body) = await SendCaseAsync(user, HttpMethod.Post, List, upload);
+        var message = StatusMessage(user, HttpMethod.Post, List, upload, HttpStatusCode.Forbidden, status, body);
 
-        Assert.That(failure!.Message, Does.Contain(user.Description)
-            .And.Contain($"POST {List}")
-            .And.Contain("(with file upload: b26-08 contract.pdf)")
-            .And.Contain("expected 403 Forbidden")
-            .And.Contain("got 201 Created")
-            .And.Contain("Body starts: {"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(HttpStatusCode.Created), message);
+            Assert.That(message, Does.Contain(user.Description)
+                .And.Contain($"POST {List}")
+                .And.Contain("(with file upload: b26-08 contract.pdf)")
+                .And.Contain("expected 403 Forbidden")
+                .And.Contain("got 201 Created")
+                .And.Contain("Body starts: {"));
+        });
     }
 
     private static IEnumerable<TestCaseData> EligibilityCases()

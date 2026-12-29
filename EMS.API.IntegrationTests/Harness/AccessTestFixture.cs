@@ -67,7 +67,8 @@ public abstract class AccessTestFixture
     /// <summary>
     /// Sends the request as <paramref name="user"/> and asserts the status code.
     /// <paramref name="body"/>, when given, is sent in the same shape the web client sends: an <see cref="UploadBody"/>
-    /// as <c>multipart/form-data</c> (B26), anything else as JSON. Raw <see cref="HttpContent"/> is refused.
+    /// as <c>multipart/form-data</c> (B26), anything else as JSON. Raw <see cref="HttpContent"/> is refused before
+    /// sending (see <see cref="SendCaseAsync"/>).
     /// Returns the response body so the test can check fields in it.
     /// </summary>
     protected async Task<string> ExpectStatusAsync(
@@ -77,12 +78,30 @@ public abstract class AccessTestFixture
         HttpStatusCode expected,
         object? body = null)
     {
-        // B26: raw content would be serialised as JSON and sent as the wrong request, so stop before sending.
+        var (status, responseBody) = await SendCaseAsync(user, method, path, body);
+
+        Assert.That(status, Is.EqualTo(expected), StatusMessage(user, method, path, body, expected, status, responseBody));
+
+        return responseBody;
+    }
+
+    /// <summary>
+    /// Sends one case's request without checking the status (B26). <see cref="ExpectStatusAsync"/> uses it; call it
+    /// directly only to test the harness itself. Throws <see cref="ArgumentException"/> before sending when
+    /// <paramref name="body"/> is raw <see cref="HttpContent"/>, which would otherwise be serialised as JSON.
+    /// </summary>
+    protected async Task<(HttpStatusCode Status, string Body)> SendCaseAsync(
+        TestUser user,
+        HttpMethod method,
+        string path,
+        object? body = null)
+    {
         if (body is HttpContent)
         {
-            Assert.Fail(
+            throw new ArgumentException(
                 $"{user.Description} -> {method} {path}: the body is a {body.GetType().Name}, which would be sent as JSON. " +
-                $"Pass an {nameof(UploadBody)} for a file upload (or the API's request model for JSON).");
+                $"Pass an {nameof(UploadBody)} for a file upload (or the API's request model for JSON).",
+                nameof(body));
         }
 
         using var client = Factory.CreateClientAs(user);
@@ -95,17 +114,24 @@ public abstract class AccessTestFixture
         };
 
         using var response = await client.SendAsync(request);
-        var responseBody = await response.Content.ReadAsStringAsync();
-
-        Assert.That(
-            response.StatusCode,
-            Is.EqualTo(expected),
-            $"{user.Description} -> {method} {path}{BodyNote(body)}: " +
-            $"expected {(int)expected} {expected}, got {(int)response.StatusCode} {response.StatusCode}. " +
-            $"Body starts: {Preview(responseBody)}");
-
-        return responseBody;
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
     }
+
+    /// <summary>
+    /// The message a failed status check reports: who, method and path, the kind of body (and file names for an
+    /// upload), expected and actual status, and the start of the response body.
+    /// </summary>
+    protected static string StatusMessage(
+        TestUser user,
+        HttpMethod method,
+        string path,
+        object? body,
+        HttpStatusCode expected,
+        HttpStatusCode actual,
+        string responseBody)
+        => $"{user.Description} -> {method} {path}{BodyNote(body)}: " +
+           $"expected {(int)expected} {expected}, got {(int)actual} {actual}. " +
+           $"Body starts: {Preview(responseBody)}";
 
     /// <summary>
     /// One row for a <c>[TestCaseSource]</c> status test: user, method and path, expected status, and an
