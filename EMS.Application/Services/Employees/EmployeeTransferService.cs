@@ -18,6 +18,7 @@ public sealed class EmployeeTransferService : IEmployeeTransferService
     private readonly IEmployeeRoleSyncService _employeeRoleSyncService;
     private readonly EmployeeRelationshipValidator _validator;
     private readonly IEmployeeBusinessDateHelper _businessDates;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeTransferService(
         IBaseRepository<Employee> employees,
@@ -27,7 +28,8 @@ public sealed class EmployeeTransferService : IEmployeeTransferService
         IIdentityContext identityContext,
         IEmployeeRoleSyncService employeeRoleSyncService,
         EmployeeRelationshipValidator validator,
-        IEmployeeBusinessDateHelper businessDates)
+        IEmployeeBusinessDateHelper businessDates,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employees = employees;
         _positionHistoryRepository = positionHistoryRepository;
@@ -37,6 +39,7 @@ public sealed class EmployeeTransferService : IEmployeeTransferService
         _employeeRoleSyncService = employeeRoleSyncService;
         _validator = validator;
         _businessDates = businessDates;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public Task<EmployeeResponseModel?> TransferDepartmentAsync(
@@ -93,6 +96,24 @@ public sealed class EmployeeTransferService : IEmployeeTransferService
         var effectiveFrom = effectiveFromUtc == default ? DateTime.UtcNow : effectiveFromUtc.ToUniversalTime();
         _businessDates.EnsureNotFutureForImmediateAction(effectiveFrom, "transfer");
         var now = DateTime.UtcNow;
+
+        if (kind == TransferKind.Position && entity.JobPositionId != newValue)
+        {
+            // B28 (R3): the sync after the move gives the direct roles plus the new position's roles. Checked before
+            // anything is changed, so moving into or out of a position with an admin-level role needs an admin.
+            var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(entity, cancellationToken);
+            var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+                entity.Id,
+                newValue,
+                cancellationToken: cancellationToken);
+            await _roleGrantGuard.EnsureAllowedAsync(
+                RoleGrantRoute.PositionTransfer,
+                entity,
+                loginUserId: null,
+                rolesNow,
+                rolesAfter,
+                cancellationToken);
+        }
 
         await using var transaction = await _employees.BeginTransactionAsync(cancellationToken);
         try

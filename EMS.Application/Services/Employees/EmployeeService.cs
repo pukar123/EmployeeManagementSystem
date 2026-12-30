@@ -28,6 +28,7 @@ public sealed class EmployeeService : IEmployeeService
     private readonly IIntegrationOutboxWriter _outboxWriter;
     private readonly EmployeeRelationshipValidator _validator;
     private readonly IOnboardingChecklistService _onboardingChecklistService;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeService(
         IBaseRepository<Employee> repository,
@@ -44,7 +45,8 @@ public sealed class EmployeeService : IEmployeeService
         IEmployeeUserManagementGateway gateway,
         IIntegrationOutboxWriter outboxWriter,
         EmployeeRelationshipValidator validator,
-        IOnboardingChecklistService onboardingChecklistService)
+        IOnboardingChecklistService onboardingChecklistService,
+        IRoleGrantGuard roleGrantGuard)
     {
         _repository = repository;
         _positionHistoryRepository = positionHistoryRepository;
@@ -61,6 +63,7 @@ public sealed class EmployeeService : IEmployeeService
         _outboxWriter = outboxWriter;
         _validator = validator;
         _onboardingChecklistService = onboardingChecklistService;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<EmployeeResponseModel> CreateAsync(CreateEmployeeRequestModel request, CancellationToken cancellationToken = default)
@@ -85,6 +88,17 @@ public sealed class EmployeeService : IEmployeeService
             request.JobPositionId,
             request.ManagerId,
             request.Email,
+            cancellationToken);
+
+        // B28 (R4): the new employee's login is provisioned with the position's roles. Checked before the employee,
+        // history and outbox rows are written.
+        var rolesAfter = await _roleGrantGuard.GetPositionRoleKeysAsync(request.JobPositionId, cancellationToken);
+        await _roleGrantGuard.EnsureAllowedAsync(
+            RoleGrantRoute.CreateEmployee,
+            employee: null,
+            loginUserId: null,
+            rolesNow: [],
+            rolesAfter,
             cancellationToken);
 
         var now = DateTime.UtcNow;

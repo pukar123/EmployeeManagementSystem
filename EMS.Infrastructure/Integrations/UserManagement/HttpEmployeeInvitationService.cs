@@ -73,6 +73,10 @@ public sealed class HttpEmployeeInvitationService : IEmployeeInvitationService
         return await MapAndNotifyAsync(invitation, employeeId, cancellationToken);
     }
 
+    // Not registered (the in-process adapter is). Kept in step with the interface only.
+    public Task<EmployeeInvitationResponseModel> SendForProvisioningAsync(int employeeId, CancellationToken cancellationToken = default)
+        => SendAsync(employeeId, cancellationToken);
+
     private async Task<EmployeeInvitationResponseModel> MapAndNotifyAsync(
         InvitationResponseModel invitation,
         int employeeId,

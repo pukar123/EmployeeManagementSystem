@@ -25,26 +25,58 @@ public sealed class InProcessEmployeeInvitationService : IEmployeeInvitationServ
     private readonly EmployeeRelationshipValidator _validator;
     private readonly IIdentityContext _identityContext;
     private readonly IEmsNotificationProducer _notificationProducer;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public InProcessEmployeeInvitationService(
         IBaseRepository<Employee> employees,
         IInvitationService invitations,
         EmployeeRelationshipValidator validator,
         IIdentityContext identityContext,
-        IEmsNotificationProducer notificationProducer)
+        IEmsNotificationProducer notificationProducer,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employees = employees;
         _invitations = invitations;
         _validator = validator;
         _identityContext = identityContext;
         _notificationProducer = notificationProducer;
+        _roleGrantGuard = roleGrantGuard;
     }
 
-    public async Task<EmployeeInvitationResponseModel> SendAsync(int employeeId, CancellationToken cancellationToken = default)
+    public Task<EmployeeInvitationResponseModel> SendAsync(int employeeId, CancellationToken cancellationToken = default)
+        => SendCoreAsync(employeeId, checkRoleGrant: true, cancellationToken);
+
+    public Task<EmployeeInvitationResponseModel> SendForProvisioningAsync(int employeeId, CancellationToken cancellationToken = default)
+        => SendCoreAsync(employeeId, checkRoleGrant: false, cancellationToken);
+
+    private async Task<EmployeeInvitationResponseModel> SendCoreAsync(
+        int employeeId,
+        bool checkRoleGrant,
+        CancellationToken cancellationToken)
     {
         var employee = await LoadEligibleEmployeeAsync(employeeId, cancellationToken);
 
         int? linkUserId = int.TryParse(employee.ExternalIdentityKey, out var parsed) ? parsed : null;
+
+        if (checkRoleGrant)
+        {
+            // B28 (R7): the invited login (the linked one, or a new one with no roles) gets the employee's roles at
+            // the next role sync. Checked before User Management creates or sends anything.
+            IReadOnlyList<string> rolesNow = linkUserId is int existingUserId
+                ? await _roleGrantGuard.GetLoginRoleKeysAsync(existingUserId, cancellationToken)
+                : [];
+            var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+                employee.Id,
+                employee.JobPositionId,
+                cancellationToken: cancellationToken);
+            await _roleGrantGuard.EnsureAllowedAsync(
+                RoleGrantRoute.SendInvitation,
+                employee,
+                linkUserId,
+                rolesNow,
+                rolesAfter,
+                cancellationToken);
+        }
 
         var invitation = await _invitations.CreateOrSendAsync(
             new CreateInvitationRequestModel

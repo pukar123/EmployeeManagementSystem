@@ -8,7 +8,7 @@ namespace EMS.Application.Services.Documents;
 public sealed class DocumentAdminAccessService : IDocumentAdminAccessService
 {
     /// <summary>Document admin menu key (matches the RBAC seed).</summary>
-    private const string DocumentAdminMenuKey = "documents.admin";
+    private const string DocumentAdminMenuKey = AdminLevelAccess.DocumentAdminMenuKey;
 
     // The admin test for documents lives here only. B30 will swap it for the single shared admin rule.
     private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)

@@ -151,6 +151,7 @@ try
     builder.Services.AddScoped<IEmsNotificationProducer, EmsNotificationProducer>();
     builder.Services.AddScoped<IAuditContextAccessor, HttpContextAuditContextAccessor>();
     builder.Services.AddScoped<IPermissionEvaluator, PermissionEvaluator>();
+    builder.Services.AddScoped<IRoleGrantGuard, RoleGrantGuard>();
     builder.Services.AddScoped<IRoleKeyPermissionService, RoleKeyPermissionService>();
     builder.Services.AddScoped<IRoleKeyCapabilityService, RoleKeyCapabilityService>();
 

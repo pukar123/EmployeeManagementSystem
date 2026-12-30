@@ -325,6 +325,7 @@ public class EmployeeServiceTests
             gateway,
             Mock.Of<IIntegrationOutboxWriter>(),
             validator,
-            Mock.Of<IOnboardingChecklistService>());
+            Mock.Of<IOnboardingChecklistService>(),
+            Mock.Of<IRoleGrantGuard>());
     }
 }

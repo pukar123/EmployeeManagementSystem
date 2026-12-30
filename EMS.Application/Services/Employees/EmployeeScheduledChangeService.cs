@@ -15,19 +15,22 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
     private readonly IIdentityContext _identityContext;
     private readonly IEmployeeBusinessDateHelper _businessDates;
     private readonly EmployeeRelationshipValidator _validator;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeScheduledChangeService(
         IBaseRepository<Employee> employees,
         IBaseRepository<EmployeeScheduledChange> scheduledChanges,
         IIdentityContext identityContext,
         IEmployeeBusinessDateHelper businessDates,
-        EmployeeRelationshipValidator validator)
+        EmployeeRelationshipValidator validator,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employees = employees;
         _scheduledChanges = scheduledChanges;
         _identityContext = identityContext;
         _businessDates = businessDates;
         _validator = validator;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<EmployeeScheduledChangeResponseModel> CreateAsync(
@@ -45,6 +48,25 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
         _businessDates.EnsureFutureForScheduledAction(effectiveAt);
 
         ValidateRequest(employee, request);
+
+        if (request.ChangeType == EmployeeScheduledChangeType.TransferPosition
+            && employee.JobPositionId != request.TargetReferenceId)
+        {
+            // B28 (R5): checked when the change is scheduled. The applier runs it later without a signed-in user and
+            // does not check again (B28 FR-4, N2).
+            var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(employee, cancellationToken);
+            var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+                employee.Id,
+                request.TargetReferenceId,
+                cancellationToken: cancellationToken);
+            await _roleGrantGuard.EnsureAllowedAsync(
+                RoleGrantRoute.ScheduledPositionChange,
+                employee,
+                loginUserId: null,
+                rolesNow,
+                rolesAfter,
+                cancellationToken);
+        }
 
         var hasPending = await _scheduledChanges.GetQueryable()
             .AnyAsync(

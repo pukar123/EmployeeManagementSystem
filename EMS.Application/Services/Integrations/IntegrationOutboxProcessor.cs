@@ -122,7 +122,7 @@ public sealed class IntegrationOutboxProcessor : IIntegrationOutboxProcessor
                 // then synchronizes effective roles. Safe to retry after a crash because
                 // invitation creation is keyed by the employee correlation id and the link
                 // update is a no-op when already set.
-                await _invitationService.SendAsync(employeeId, cancellationToken);
+                await _invitationService.SendForProvisioningAsync(employeeId, cancellationToken);
                 await _roleSyncService.SyncEmployeeAsync(employeeId, cancellationToken);
                 break;
             default:
