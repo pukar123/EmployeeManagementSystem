@@ -425,12 +425,13 @@ Acceptance:
 - README lists the InMemory limits and when to use the SQL Server fixture.
 
 ## B28 — Only admins can grant roles (close the remaining self-promotion routes)
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend
 Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: B04 locked job-position roles, but a user with the ordinary `employees.access` capability can still give anyone, including themselves, the ADMIN role through `PUT employees/{id}/roles/direct-overrides` and `PUT employees/{id}/linked-user/roles`, and a user with `employees.manage` can transfer themselves into a position that grants ADMIN. Add an admin-only guard in the services that grant or change roles (direct overrides, linked-user roles, and position changes that would add ADMIN), so the rule holds however the request arrives.
+Done-note: 2026-12-31 feature/b28-admin-only-role-grants (7 routes plus scheduled changes re-checked when they apply)
 Acceptance:
 - (Reviewer 2026-11-22) A non-admin cannot grant any role that carries the `leave.admin` menu (or other admin-level menus) through these routes either — since B06 such a role unlocks all leave, medical certificates, accrual and year reset.
 - A non-admin with `employees.access` gets 403 when granting ADMIN via direct overrides or linked-user roles; nothing changes.
@@ -456,6 +457,7 @@ Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: EMS decides "is this user an admin" in three ways: the new named policies, `[Authorize(Roles = Admin)]` attributes (case-sensitive) and a service-level ADMIN/ADMINISTRATOR list. A user with the "Administrator" role passes some checks and fails others. Make every check use the one shared admin rule and switch the remaining attributes to named policies.
 Acceptance:
+- (Reviewer 2026-12-31, B28) Build on AdminLevelAccess (EMS.Application/Services/Authorization), the single admin-level definition B28 introduced; the architecture test should catch more than the three literal role names.
 - (Reviewer 2026-12-24, B20) The compliance page and manual-changes list use the single admin definition.
 - A single shared admin check is used by every policy, attribute and service.
 - Tests show ADMIN and ADMINISTRATOR users get the same results everywhere.
@@ -533,6 +535,7 @@ Depends-on: B07
 Sources: Reviewer 2026-11-23 (B07 review)
 Goal: Attendance work dates and the 'late' rule use UTC, so a morning check-in in Sydney is recorded on the previous day and 'late after 09:15' is measured in UTC, so effectively nobody is ever late. Store an organisation time zone (default Australia/Sydney), compute work dates, lateness and daily/period summaries in that zone, and show local times in the app.
 Acceptance:
+- (Reviewer 2026-12-31, B28) Position changes, terminations and status changes compare "effective now"/"today" with UTC: in Sydney, "now" is refused as future from 11:00 to midnight (10:00 in winter), a date-only "today" is refused all day, and "later today" counts as future. Use the organisation's date.
 - (BA 2026-12-24, B20) Compliance checks ("5 days pending", "expiring within 30 days", the last completed period) use the organisation's time zone, not UTC.
 - (Reviewer 2026-12-22, B18) The balance explanation's "today" and current leave year use the organisation's time zone, not UTC.
 - (Reviewer 2026-11-29) Accrual periods use the organisation's time zone, not the UTC date.
@@ -657,6 +660,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2026-12-31, B28) Role-guard tidy-ups: R3–R5 return 503 when User Management is unavailable; a cancelled scheduled change says plainly when it was refused because the scheduler is no longer an admin; correct requirement AC-24 wording (messages no longer name roles).
 - (Reviewer 2026-12-30, B26) Test harness tidy-ups: a failed leave upload in LeaveAccessTests says which request it was for again (LeaveAccessTests.cs:327), and the other small notes in the B26 review.
 - (Reviewer 2026-12-29, B24) EF tool manifest tidy-ups: the CI version notice check matches exactly, not a substring (ci.yml:237); invalid manifest JSON fails the test with a clear message instead of throwing; the no-global-install guard also catches other spellings of a global tool install; confirm Dependabot updates .config/dotnet-tools.json once it runs.
 - (Reviewer 2026-12-28, B23) Migration Designer check tidy-ups: read migration ids with `while read` so an id containing a space gives a proper annotation (R7); also recognise qualified or aliased Migration attributes (R6); optionally check that a migration and its Designer share a class name; escape annotation text (also in check-pins.sh); try the script once in Git Bash or macOS bash.
@@ -698,3 +702,16 @@ Acceptance:
 - Full admins can preview and run accrual for a period and the year reset from the Leave Admin page; others don't see the buttons and get 403 from the API.
 - The run shows what changed and links to the "Why this balance?" view.
 - The compliance check's fix link opens this screen.
+
+## B49 — Protect admins from removal and lock-out
+Status: Todo
+Risk: High
+Areas: backend
+Depends-on: B28
+Sources: Reviewer and Tester 2026-12-31 (B28 review)
+Goal: A non-admin with `employees.manage` can terminate or archive an admin, which removes all of that person's User Management roles, so every admin could be removed. An admin can also remove the last admin, including themselves, and lock everyone out. Only admins may terminate, archive or deactivate someone who holds an admin-level role, and the last active admin can never be removed or demoted. Also cover changing an admin's sign-in email (account takeover), noted in the B28 requirements.
+Acceptance:
+- A non-admin gets 403 when terminating, archiving or deactivating an employee with an admin-level role; nothing changes and the refusal is audited.
+- Removing, demoting, archiving or terminating the last active admin is refused with a clear message, for admins too.
+- Only admins can change an admin's sign-in email.
+- "Who can do what" tests cover each route.

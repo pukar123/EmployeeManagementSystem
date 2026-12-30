@@ -398,3 +398,20 @@
 - Needs the CEO:
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
   - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches on GitHub, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2026-12-31 — B28 Only admins can grant powerful roles
+- Outcome: Done (2 build rounds)
+- What changed:
+  - Closed a real security gap: before this, an ordinary staff member who could edit employees could make themselves (or anyone) an admin, or quietly remove admin from someone. There were seven ways to do it: changing roles directly, changing a login's roles, moving someone into a job position that carries admin, creating an employee straight into such a position, scheduling a future position change, linking a login, and sending an invitation.
+  - Now one rule covers all of them: only an admin can add or remove the admin role or the leave, attendance or documents admin powers, for anyone including themselves. A refused attempt gets a plain "not allowed" message, nothing changes, and the attempt is recorded in the audit trail. Ordinary roles work as before.
+  - Scheduled position changes are checked again when they take effect, as the person who booked them; if that person isn't an admin at that moment and the change would add or remove admin, it is cancelled and recorded. Changes booked before this update are checked the same way.
+  - The screens that decide which powers a role carries were already admin-only; tests now prove it.
+  - No database change.
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green; 1827 .NET tests including 100+ new "who can do what" cases, some running the real background jobs.
+- Reviewer: strengths — one clear rule in one place, every route covered, refusals change nothing and are audited. A gap found in testing (scheduled changes only checked when booked) was fixed before merge. Remaining: stopping non-admins archiving or ending an admin's employment and stopping the last admin being removed (new task B49); a time-zone bug in "effective now" dates (added to B36); small items in B30 and B46.
+- PR: see the B28 pull request into development
+- Needs the CEO:
+  - Before deploying, run the SQL check in the release notes to list any position changes booked before this update; they will be re-checked when they apply.
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
