@@ -19,6 +19,7 @@ public sealed class EmployeeRoleService : IEmployeeRoleService
     private readonly IUserManagementRoleMetadataClient _roleMetadataClient;
     private readonly IEmployeeRoleSyncService _employeeRoleSyncService;
     private readonly ILegacyRoleKeyGuard _legacyRoleKeyGuard;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeRoleService(
         IBaseRepository<Employee> employeeRepository,
@@ -26,7 +27,8 @@ public sealed class EmployeeRoleService : IEmployeeRoleService
         IBaseRepository<JobPosition> jobPositionRepository,
         IUserManagementRoleMetadataClient roleMetadataClient,
         IEmployeeRoleSyncService employeeRoleSyncService,
-        ILegacyRoleKeyGuard legacyRoleKeyGuard)
+        ILegacyRoleKeyGuard legacyRoleKeyGuard,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employeeRepository = employeeRepository;
         _employeeRoleAssignmentRepository = employeeRoleAssignmentRepository;
@@ -34,6 +36,7 @@ public sealed class EmployeeRoleService : IEmployeeRoleService
         _roleMetadataClient = roleMetadataClient;
         _employeeRoleSyncService = employeeRoleSyncService;
         _legacyRoleKeyGuard = legacyRoleKeyGuard;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<IReadOnlyList<EmployeeEffectiveRoleResponseModel>?> GetEffectiveRolesAsync(
@@ -114,6 +117,22 @@ public sealed class EmployeeRoleService : IEmployeeRoleService
             if (invalidRoleKeys.Count > 0)
                 throw new BusinessRuleException("One or more selected roles are invalid.");
         }
+
+        // B28 (R1): the sync below replaces the login's roles with the new direct roles plus the position's roles,
+        // so that is the "after" set. Checked before any row is changed.
+        var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(employee, cancellationToken);
+        var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+            employeeId,
+            employee.JobPositionId,
+            desiredRoleKeys,
+            cancellationToken);
+        await _roleGrantGuard.EnsureAllowedAsync(
+            RoleGrantRoute.DirectOverrides,
+            employee,
+            loginUserId: null,
+            rolesNow,
+            rolesAfter,
+            cancellationToken);
 
         var existingDirectAssignments = await _employeeRoleAssignmentRepository.GetQueryable()
             .Where(x => x.EmployeeId == employeeId && x.Source == EmployeeRoleSource.DirectOverride)

@@ -15,19 +15,22 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
     private readonly IIdentityContext _identityContext;
     private readonly IEmployeeBusinessDateHelper _businessDates;
     private readonly EmployeeRelationshipValidator _validator;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeScheduledChangeService(
         IBaseRepository<Employee> employees,
         IBaseRepository<EmployeeScheduledChange> scheduledChanges,
         IIdentityContext identityContext,
         IEmployeeBusinessDateHelper businessDates,
-        EmployeeRelationshipValidator validator)
+        EmployeeRelationshipValidator validator,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employees = employees;
         _scheduledChanges = scheduledChanges;
         _identityContext = identityContext;
         _businessDates = businessDates;
         _validator = validator;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<EmployeeScheduledChangeResponseModel> CreateAsync(
@@ -45,6 +48,24 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
         _businessDates.EnsureFutureForScheduledAction(effectiveAt);
 
         ValidateRequest(employee, request);
+
+        if (request.ChangeType == EmployeeScheduledChangeType.TransferPosition)
+        {
+            // B28 (R5): checked when the change is scheduled, and again when the applier runs it (as this user,
+            // against the roles held then; B28 round 2).
+            var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(employee, cancellationToken);
+            var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+                employee.Id,
+                request.TargetReferenceId,
+                cancellationToken: cancellationToken);
+            await _roleGrantGuard.EnsureAllowedAsync(
+                RoleGrantRoute.ScheduledPositionChange,
+                employee,
+                loginUserId: null,
+                rolesNow,
+                rolesAfter,
+                cancellationToken);
+        }
 
         var hasPending = await _scheduledChanges.GetQueryable()
             .AnyAsync(
@@ -127,8 +148,12 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
                 if (request.TargetStatus == EmploymentStatus.Terminated)
                     throw new BusinessRuleException("Use terminate for ending employment.");
                 break;
-            case EmployeeScheduledChangeType.TransferDepartment:
             case EmployeeScheduledChangeType.TransferPosition:
+                // B28 round 2: a move into the current position changes nothing now, and would skip the role check.
+                if (employee.JobPositionId == request.TargetReferenceId)
+                    throw new BusinessRuleException("Position transfer does not change the current job position.");
+                break;
+            case EmployeeScheduledChangeType.TransferDepartment:
             case EmployeeScheduledChangeType.TransferManager:
                 break;
             case EmployeeScheduledChangeType.RestoreRecord:

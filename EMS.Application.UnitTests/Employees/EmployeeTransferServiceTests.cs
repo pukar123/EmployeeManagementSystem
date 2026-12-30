@@ -70,7 +70,8 @@ public class EmployeeTransferServiceTests
             identity.Object,
             Mock.Of<IEmployeeRoleSyncService>(),
             validator,
-            Mock.Of<IEmployeeBusinessDateHelper>());
+            Mock.Of<IEmployeeBusinessDateHelper>(),
+            Mock.Of<IRoleGrantGuard>());
 
         var effectiveFrom = new DateTime(2026, 6, 1, 0, 0, 0, DateTimeKind.Utc);
         await sut.TransferDepartmentAsync(
@@ -110,7 +111,8 @@ public class EmployeeTransferServiceTests
             Mock.Of<IIdentityContext>(),
             Mock.Of<IEmployeeRoleSyncService>(),
             validator,
-            Mock.Of<IEmployeeBusinessDateHelper>());
+            Mock.Of<IEmployeeBusinessDateHelper>(),
+            Mock.Of<IRoleGrantGuard>());
 
         var ex = Assert.ThrowsAsync<BusinessRuleException>(() =>
             sut.TransferDepartmentAsync(

@@ -1,3 +1,4 @@
+using EMS.Application.Services.Authorization;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
@@ -18,6 +19,7 @@ public sealed class EmployeeScheduledChangeApplier : IEmployeeScheduledChangeApp
     private readonly IEmployeeUserManagementGateway _gateway;
     private readonly IEmployeeRoleSyncService _roleSyncService;
     private readonly EmployeeRelationshipValidator _validator;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeScheduledChangeApplier(
         IBaseRepository<EmployeeScheduledChange> scheduledChanges,
@@ -29,7 +31,8 @@ public sealed class EmployeeScheduledChangeApplier : IEmployeeScheduledChangeApp
         IBaseRepository<EmployeeManagerHistory> managerHistory,
         IEmployeeUserManagementGateway gateway,
         IEmployeeRoleSyncService roleSyncService,
-        EmployeeRelationshipValidator validator)
+        EmployeeRelationshipValidator validator,
+        IRoleGrantGuard roleGrantGuard)
     {
         _scheduledChanges = scheduledChanges;
         _employees = employees;
@@ -41,6 +44,7 @@ public sealed class EmployeeScheduledChangeApplier : IEmployeeScheduledChangeApp
         _gateway = gateway;
         _roleSyncService = roleSyncService;
         _validator = validator;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<int> ApplyDueChangesAsync(CancellationToken cancellationToken = default)
@@ -80,6 +84,13 @@ public sealed class EmployeeScheduledChangeApplier : IEmployeeScheduledChangeApp
                 change.ProcessedAtUtc = DateTime.UtcNow;
                 change.FailureReason = null;
                 applied++;
+            }
+            catch (RoleGrantRefusedException ex)
+            {
+                // B28 round 2: refused as its scheduler (the guard wrote the Refused audit row). Nothing was changed.
+                change.Status = EmployeeScheduledChangeStatus.Cancelled;
+                change.ProcessedAtUtc = DateTime.UtcNow;
+                change.FailureReason = $"Refused when applied: {ex.Message}";
             }
             catch (Exception ex)
             {
@@ -209,6 +220,12 @@ public sealed class EmployeeScheduledChangeApplier : IEmployeeScheduledChangeApp
         var newValue = change.TargetReferenceId;
         if (employee.JobPositionId == newValue)
             return;
+
+        // B28 round 2: check again now, as the person who scheduled it, against the roles held at this moment. The
+        // employee may have been promoted or demoted since it was scheduled.
+        var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(employee, cancellationToken);
+        var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(employee.Id, newValue, cancellationToken: cancellationToken);
+        await _roleGrantGuard.EnsureScheduledChangeAllowedAsync(change, employee, rolesNow, rolesAfter, cancellationToken);
 
         await CloseOpenPositionHistoryAsync(employee.Id, change.EffectiveAtUtc, cancellationToken);
         var previous = employee.JobPositionId;

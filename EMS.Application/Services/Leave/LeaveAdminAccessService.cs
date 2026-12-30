@@ -7,8 +7,8 @@ namespace EMS.Application.Services.Leave;
 
 public sealed class LeaveAdminAccessService : ILeaveAdminAccessService
 {
-    /// <summary>Leave admin menu key (matches RBAC seed). Not the self-service "leave" menu.</summary>
-    private const string LeaveAdminMenuKey = "leave.admin";
+    /// <summary>Leave admin menu key (matches RBAC seed; B28: from <see cref="AdminLevelAccess"/>). Not the self-service "leave" menu.</summary>
+    private const string LeaveAdminMenuKey = AdminLevelAccess.LeaveAdminMenuKey;
 
     // The admin test for leave lives here only. B30 will swap it for the single shared admin rule.
     private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)

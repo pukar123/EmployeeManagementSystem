@@ -1,3 +1,4 @@
+using EMS.Application.Services.Authorization;
 using EMS.Application.Services.Employees;
 using EMS.Application.Services.Integrations;
 using EMS.Application.Services.Manager;
@@ -10,6 +11,10 @@ internal static class EmployeeControllerHelpers
 {
     public static ActionResult HandleBusinessRule(BusinessRuleException ex)
     {
+        // B28: a refused role grant is a 403 that says why (the other access refusals stay a bare 403).
+        if (ex is RoleGrantRefusedException)
+            return new ObjectResult(new { message = ex.Message }) { StatusCode = StatusCodes.Status403Forbidden };
+
         if (string.Equals(ex.Message, EmployeeAccessMessages.Denied, StringComparison.Ordinal))
             return new ForbidResult();
 

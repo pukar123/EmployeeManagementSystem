@@ -1,4 +1,5 @@
 using EMS.Application.DTOs.Employee;
+using EMS.Application.Services.Authorization;
 using EMS.Application.Services.Employees;
 using EMS.Application.UnitTests.Infrastructure;
 using EMS.Domain.DbModels;
@@ -28,7 +29,7 @@ public class EmployeeIdentityProvisioningServiceTests
             Mock.Of<IBaseRepository<JobPosition>>(),
             employees.Object);
 
-        var sut = new EmployeeIdentityProvisioningService(employees.Object, gateway.Object, validator);
+        var sut = new EmployeeIdentityProvisioningService(employees.Object, gateway.Object, validator, Mock.Of<IRoleGrantGuard>());
 
         var ex = Assert.ThrowsAsync<BusinessRuleException>(() =>
             sut.LinkExistingUserAsync(1, new LinkEmployeeUserRequestModel { UserId = 5 }, CancellationToken.None));
@@ -63,7 +64,7 @@ public class EmployeeIdentityProvisioningServiceTests
             Mock.Of<IBaseRepository<JobPosition>>(),
             employees.Object);
 
-        var sut = new EmployeeIdentityProvisioningService(employees.Object, gateway.Object, validator);
+        var sut = new EmployeeIdentityProvisioningService(employees.Object, gateway.Object, validator, Mock.Of<IRoleGrantGuard>());
 
         var result = await sut.LinkExistingUserAsync(1, new LinkEmployeeUserRequestModel { UserId = 5 }, CancellationToken.None);
 

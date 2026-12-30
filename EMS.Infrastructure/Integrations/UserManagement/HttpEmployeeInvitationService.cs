@@ -13,7 +13,7 @@ using UmDeliveryStatus = Pukar.Usermanagement.Contracts.Invitations.InvitationDe
 
 namespace EMS.Infrastructure.Integrations.UserManagement;
 
-public sealed class HttpEmployeeInvitationService : IEmployeeInvitationService
+public sealed class HttpEmployeeInvitationService : IEmployeeInvitationGateway
 {
     private readonly IBaseRepository<Employee> _employees;
     private readonly IUserManagementHttpClient _http;

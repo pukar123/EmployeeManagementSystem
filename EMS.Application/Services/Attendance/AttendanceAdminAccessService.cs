@@ -7,8 +7,8 @@ namespace EMS.Application.Services.Attendance;
 
 public sealed class AttendanceAdminAccessService : IAttendanceAdminAccessService
 {
-    /// <summary>Attendance admin menu key (matches RBAC seed). Not the self-service "attendance" menu.</summary>
-    private const string AttendanceAdminMenuKey = "attendance.admin";
+    /// <summary>Attendance admin menu key (matches RBAC seed; B28: from <see cref="AdminLevelAccess"/>). Not the self-service "attendance" menu.</summary>
+    private const string AttendanceAdminMenuKey = AdminLevelAccess.AttendanceAdminMenuKey;
 
     // The admin test for attendance lives here only. B30 will swap it for the single shared admin rule.
     private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)

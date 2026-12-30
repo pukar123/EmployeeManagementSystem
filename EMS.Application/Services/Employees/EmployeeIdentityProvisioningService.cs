@@ -1,5 +1,6 @@
 using System.Globalization;
 using EMS.Application.DTOs.Employee;
+using EMS.Application.Services.Authorization;
 using EMS.Domain.DbModels;
 using EMS.Domain.Enums;
 using EMS.Domain.Repositories.Interface;
@@ -12,15 +13,18 @@ public sealed class EmployeeIdentityProvisioningService : IEmployeeIdentityProvi
     private readonly IBaseRepository<Employee> _employees;
     private readonly IEmployeeUserManagementGateway _gateway;
     private readonly EmployeeRelationshipValidator _validator;
+    private readonly IRoleGrantGuard _roleGrantGuard;
 
     public EmployeeIdentityProvisioningService(
         IBaseRepository<Employee> employees,
         IEmployeeUserManagementGateway gateway,
-        EmployeeRelationshipValidator validator)
+        EmployeeRelationshipValidator validator,
+        IRoleGrantGuard roleGrantGuard)
     {
         _employees = employees;
         _gateway = gateway;
         _validator = validator;
+        _roleGrantGuard = roleGrantGuard;
     }
 
     public async Task<ProvisionEmployeeUserResponseModel> LinkExistingUserAsync(
@@ -44,6 +48,20 @@ public sealed class EmployeeIdentityProvisioningService : IEmployeeIdentityProvi
         {
             throw new BusinessRuleException("User account email must match the employee email before linking.");
         }
+
+        // B28 (R6): once linked, the next role sync gives this login the employee's roles.
+        var rolesNow = await _roleGrantGuard.GetLoginRoleKeysAsync(user.Id, cancellationToken);
+        var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
+            employee.Id,
+            employee.JobPositionId,
+            cancellationToken: cancellationToken);
+        await _roleGrantGuard.EnsureAllowedAsync(
+            RoleGrantRoute.LinkExistingLogin,
+            employee,
+            user.Id,
+            rolesNow,
+            rolesAfter,
+            cancellationToken);
 
         await LinkEmployeeToUserAsync(employee, user, cancellationToken);
 
@@ -78,6 +96,16 @@ public sealed class EmployeeIdentityProvisioningService : IEmployeeIdentityProvi
             .Select(k => k.Trim().ToUpperInvariant())
             .Distinct(StringComparer.Ordinal)
             .ToList();
+
+        // B28 (R2): this replaces the login's whole role set in User Management.
+        var rolesNow = await _roleGrantGuard.GetLoginRoleKeysAsync(linkedUser.Id, cancellationToken);
+        await _roleGrantGuard.EnsureAllowedAsync(
+            RoleGrantRoute.LinkedUserRoles,
+            employee,
+            linkedUser.Id,
+            rolesNow,
+            roleKeys,
+            cancellationToken);
 
         await _gateway.SetRoleKeysForUserAsync(
             linkedUser.Id,

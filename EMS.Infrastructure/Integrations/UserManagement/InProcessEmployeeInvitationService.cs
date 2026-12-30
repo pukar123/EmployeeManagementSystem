@@ -14,11 +14,11 @@ using UmDeliveryStatus = Pukar.Usermanagement.Contracts.Invitations.InvitationDe
 namespace EMS.Infrastructure.Integrations.UserManagement;
 
 /// <summary>
-/// In-process adapter fulfilling the EMS-owned <see cref="IEmployeeInvitationService"/> by
+/// In-process adapter fulfilling the EMS-owned <see cref="IEmployeeInvitationGateway"/> by
 /// calling the User Management <see cref="IInvitationService"/> application service directly.
 /// Replaces the previous HTTP + service-token integration with the remote UM host.
 /// </summary>
-public sealed class InProcessEmployeeInvitationService : IEmployeeInvitationService
+public sealed class InProcessEmployeeInvitationService : IEmployeeInvitationGateway
 {
     private readonly IBaseRepository<Employee> _employees;
     private readonly IInvitationService _invitations;
