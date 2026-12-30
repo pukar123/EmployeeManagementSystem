@@ -144,18 +144,20 @@ public static class RoleGrantSeed
         return Task.CompletedTask;
     }
 
-    internal static Employee NewEmployee(int id, string label, int? positionId, string? externalIdentityKey)
+    /// <summary>A new employee in O1. Pass <paramref name="id"/> 0 to let the database choose it (then give an email).</summary>
+    internal static Employee NewEmployee(int id, string label, int? positionId, string? externalIdentityKey, string? email = null)
     {
         var now = DateTime.UtcNow;
+        var number = id == 0 ? Guid.NewGuid().ToString("N")[..10] : id.ToString(System.Globalization.CultureInfo.InvariantCulture);
         return new Employee
         {
             Id = id,
             OrganizationId = TestSeed.O1.Id,
             JobPositionId = positionId,
-            EmployeeNumber = $"T-B28-{id}",
+            EmployeeNumber = $"T-B28-{number}",
             FirstName = "B28",
             LastName = label,
-            Email = EmailFor(id),
+            Email = email ?? EmailFor(id),
             DateOfBirth = new DateTime(1990, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             DateJoined = new DateTime(2024, 1, 1, 0, 0, 0, DateTimeKind.Utc),
             EmploymentStatus = EmploymentStatus.Active,

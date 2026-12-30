@@ -49,9 +49,8 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
         RoleGrantSeed.LeaveAdminRole, RoleGrantSeed.HrAccessRole, RoleGrantSeed.HrManageRole);
     private static readonly TestUser A2 = TestUsers.Unlinked("Administrator");
 
-    private static int _nextEmployeeId = 28_100;
-
-    private sealed record Target(string Label, int EmployeeId, int UserId);
+    /// <summary>A target employee. <see cref="UserId"/> is its login (0 when it has none).</summary>
+    private sealed record Target(string Label, int EmployeeId, int UserId, string Email);
 
     private sealed record TargetState(
         int? JobPositionId,
@@ -515,7 +514,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
         var target = await AddTargetAsync("EN", positionId: positionId, hasLogin: false);
         await ExpectRefusedAsync(HaOther, HttpMethod.Post, Invitations(target), null, target, "SendInvitation", roleKey);
         await ExpectRefusedAsync(La, HttpMethod.Post, Invitations(target), null, target, "SendInvitation", roleKey);
-        Assert.That(await UserCountWithEmailAsync(RoleGrantSeed.EmailFor(target.EmployeeId)), Is.Zero, "No login may be created.");
+        Assert.That(await UserCountWithEmailAsync(target.Email), Is.Zero, "No login may be created.");
     }
 
     [Test]
@@ -667,25 +666,24 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
     [Test]
     public async Task AC29_AcceptingAnInvitation_LeavesTheLoginsRolesUnchanged()
     {
-        const int userId = 128_999;
         const string email = "b28-accept@example.com";
         var rawToken = $"b28-invite-{Guid.NewGuid():N}";
+        var now = DateTime.UtcNow;
+        var invitee = new User
+        {
+            Email = email,
+            NormalizedEmail = EmailNormalizer.Normalize(email),
+            UserName = "B28 Invitee",
+            IsActive = false,
+            CreatedAtUtc = now,
+        };
         await Factory.ChangeUserManagementDatabaseAsync((db, _) =>
         {
-            var now = DateTime.UtcNow;
-            db.Users.Add(new User
-            {
-                Id = userId,
-                Email = email,
-                NormalizedEmail = EmailNormalizer.Normalize(email),
-                UserName = "B28 Invitee",
-                IsActive = false,
-                CreatedAtUtc = now,
-            });
-            db.UserRoles.Add(new UserRole { UserId = userId, RoleId = RoleGrantSeed.UmRoleIds[RoleGrantSeed.LeaveAdminRole] });
+            db.Users.Add(invitee);
+            db.UserRoles.Add(new UserRole { User = invitee, RoleId = RoleGrantSeed.UmRoleIds[RoleGrantSeed.LeaveAdminRole] });
             db.AccountInvitations.Add(new AccountInvitation
             {
-                UserId = userId,
+                User = invitee,
                 ExternalCorrelationId = "employee:b28-accept",
                 RecipientEmail = email,
                 RecipientDisplayName = "B28 Invitee",
@@ -695,6 +693,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             });
             return Task.CompletedTask;
         });
+        var userId = invitee.Id;
 
         await ExpectStatusAsync(TestUsers.Anonymous, HttpMethod.Post, "/api/invitations/accept", HttpStatusCode.NoContent,
             new AcceptInvitationRequestModel { Token = rawToken, NewPassword = Password });
@@ -903,22 +902,45 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
         bool hasLogin = true,
         bool linked = true)
     {
-        var employeeId = Interlocked.Increment(ref _nextEmployeeId);
-        var userId = employeeId + 100_000;
+        // Ids are left to the database: EF Core InMemory hands out the next id after the highest one it has seen, so
+        // fixed ids would clash with the employees and logins the API creates during the tests (R4, R7, R12).
+        var email = NewEmail();
         var direct = directRoles ?? [];
         var inherited = positionId is int p ? RoleGrantSeed.PositionRoleKeys[p] : [];
-        var target = new Target($"{label} ({employeeId})", employeeId, userId);
 
+        var userId = 0;
+        if (hasLogin)
+        {
+            var roles = loginRoles ?? (linked ? direct.Concat(inherited).Distinct().ToArray() : []);
+            var user = new User
+            {
+                Email = email,
+                NormalizedEmail = EmailNormalizer.Normalize(email),
+                UserName = label,
+                IsActive = true,
+                CreatedAtUtc = DateTime.UtcNow,
+            };
+            await Factory.ChangeUserManagementDatabaseAsync((db, _) =>
+            {
+                db.Users.Add(user);
+                foreach (var roleKey in roles)
+                    db.UserRoles.Add(new UserRole { User = user, RoleId = RoleGrantSeed.UmRoleIds[roleKey] });
+                return Task.CompletedTask;
+            });
+            userId = user.Id;
+        }
+
+        var externalKey = hasLogin && linked ? userId.ToString(CultureInfo.InvariantCulture) : null;
+        var employee = RoleGrantSeed.NewEmployee(0, label, positionId, externalKey, email);
         await Factory.ChangeDatabaseAsync(db =>
         {
-            var externalKey = hasLogin && linked ? userId.ToString(CultureInfo.InvariantCulture) : null;
-            db.Employees.Add(RoleGrantSeed.NewEmployee(employeeId, label, positionId, externalKey));
+            db.Employees.Add(employee);
             var now = DateTime.UtcNow;
             foreach (var roleKey in direct)
             {
                 db.EmployeeRoleAssignments.Add(new EmployeeRoleAssignment
                 {
-                    EmployeeId = employeeId, RoleKey = roleKey, Source = EmployeeRoleSource.DirectOverride, CreatedAtUtc = now, UpdatedAtUtc = now,
+                    Employee = employee, RoleKey = roleKey, Source = EmployeeRoleSource.DirectOverride, CreatedAtUtc = now, UpdatedAtUtc = now,
                 });
             }
 
@@ -926,7 +948,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             {
                 db.EmployeeRoleAssignments.Add(new EmployeeRoleAssignment
                 {
-                    EmployeeId = employeeId, RoleKey = roleKey, Source = EmployeeRoleSource.PositionInherited, JobPositionId = positionId,
+                    Employee = employee, RoleKey = roleKey, Source = EmployeeRoleSource.PositionInherited, JobPositionId = positionId,
                     CreatedAtUtc = now, UpdatedAtUtc = now,
                 });
             }
@@ -934,28 +956,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             return Task.CompletedTask;
         });
 
-        if (hasLogin)
-        {
-            var roles = loginRoles ?? (linked ? direct.Concat(inherited).Distinct().ToArray() : []);
-            await Factory.ChangeUserManagementDatabaseAsync((db, _) =>
-            {
-                var email = RoleGrantSeed.EmailFor(employeeId);
-                db.Users.Add(new User
-                {
-                    Id = userId,
-                    Email = email,
-                    NormalizedEmail = EmailNormalizer.Normalize(email),
-                    UserName = label,
-                    IsActive = true,
-                    CreatedAtUtc = DateTime.UtcNow,
-                });
-                foreach (var roleKey in roles)
-                    db.UserRoles.Add(new UserRole { UserId = userId, RoleId = RoleGrantSeed.UmRoleIds[roleKey] });
-                return Task.CompletedTask;
-            });
-        }
-
-        return target;
+        return new Target($"{label} ({employee.Id})", employee.Id, userId, email);
     }
 
     private async Task<TargetState> StateAsync(Target target)
@@ -1057,8 +1058,10 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
 
     private static AssignEmployeeUserRolesRequestModel Linked(params string[] roleKeys) => new() { RoleKeys = roleKeys };
 
+    // Two days back: the transfer route refuses a date it counts as future in the business time zone, and "now" can
+    // already count as tomorrow there (see the developer notes).
     private static TransferEmployeePositionRequestModel Transfer(int? newPositionId)
-        => new() { NewJobPositionId = newPositionId, Reason = "B28" };
+        => new() { NewJobPositionId = newPositionId, EffectiveFromUtc = DateTime.UtcNow.AddDays(-2), Reason = "B28" };
 
     private static CreateEmployeeScheduledChangeRequestModel Schedule(int positionId)
         => new()
