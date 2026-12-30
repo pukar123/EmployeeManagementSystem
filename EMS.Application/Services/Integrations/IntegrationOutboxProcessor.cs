@@ -21,14 +21,14 @@ public sealed class IntegrationOutboxProcessor : IIntegrationOutboxProcessor
     private readonly IBaseRepository<Employee> _employees;
     private readonly IEmployeeUserManagementGateway _gateway;
     private readonly IEmployeeRoleSyncService _roleSyncService;
-    private readonly IEmployeeInvitationService _invitationService;
+    private readonly IEmployeeInvitationGateway _invitationService;
 
     public IntegrationOutboxProcessor(
         IBaseRepository<IntegrationOutboxMessage> outbox,
         IBaseRepository<Employee> employees,
         IEmployeeUserManagementGateway gateway,
         IEmployeeRoleSyncService roleSyncService,
-        IEmployeeInvitationService invitationService)
+        IEmployeeInvitationGateway invitationService)
     {
         _outbox = outbox;
         _employees = employees;
@@ -122,7 +122,7 @@ public sealed class IntegrationOutboxProcessor : IIntegrationOutboxProcessor
                 // then synchronizes effective roles. Safe to retry after a crash because
                 // invitation creation is keyed by the employee correlation id and the link
                 // update is a no-op when already set.
-                await _invitationService.SendForProvisioningAsync(employeeId, cancellationToken);
+                await _invitationService.SendAsync(employeeId, cancellationToken);
                 await _roleSyncService.SyncEmployeeAsync(employeeId, cancellationToken);
                 break;
             default:

@@ -9,12 +9,12 @@ namespace EMS.Application.Services.Authorization;
 /// </summary>
 public sealed class RoleGrantRefusedException : BusinessRuleException
 {
-    public RoleGrantRefusedException(IReadOnlyList<string> adminLevelRoleKeys)
-        : base(RoleGrantMessages.ForRoleKeys(adminLevelRoleKeys))
+    public RoleGrantRefusedException(string message, IReadOnlyList<string> adminLevelRoleKeys)
+        : base(message)
     {
         AdminLevelRoleKeys = adminLevelRoleKeys;
     }
 
-    /// <summary>The admin-level role keys that would have been given or removed.</summary>
+    /// <summary>The admin-level role keys that would have been given or removed (for logs and tests; not in the message).</summary>
     public IReadOnlyList<string> AdminLevelRoleKeys { get; }
 }

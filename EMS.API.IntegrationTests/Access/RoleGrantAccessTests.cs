@@ -40,7 +40,7 @@ namespace EMS.API.IntegrationTests.Access;
 [TestFixture]
 public sealed class RoleGrantAccessTests : AccessTestFixture
 {
-    private const string RefusalPrefix = "Only an administrator can give or remove an admin-level role (";
+    private const string RefusalMessage = "Only an administrator can give or remove an admin-level role.";
     private const string Password = "B28-Correct-Horse-42!";
 
     private static readonly TestUser HaOther = TestUsers.LinkedTo(RoleGrantSeed.Es, RoleGrantSeed.HrAccessRole);
@@ -403,6 +403,45 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
         });
     }
 
+    [Test]
+    public async Task R2_Outbox_GivesAnAdminCreatedEmployeeTheLoginAndAdmin_AndQueuesNothingForANonAdmin()
+    {
+        // Reviewer 4: the outbox's identity provisioning goes straight to the invitation port (no second check). It is
+        // queued only by employee creation, so a non-admin's refused create queues nothing for it to act on.
+        var adminEmail = NewEmail();
+        var hmEmail = NewEmail();
+        await ExpectStatusAsync(TestUsers.Admin, HttpMethod.Post, "/api/Employees", HttpStatusCode.Created,
+            NewEmployee(RoleGrantSeed.PositionAdmin, adminEmail));
+        var outboxBefore = await Factory.QueryDatabaseAsync(db => db.IntegrationOutboxMessages.AsNoTracking().CountAsync());
+
+        await ExpectStatusAsync(HmOther, HttpMethod.Post, "/api/Employees", HttpStatusCode.Forbidden,
+            NewEmployee(RoleGrantSeed.PositionAdmin, hmEmail));
+        var outboxAfterRefusal = await Factory.QueryDatabaseAsync(db => db.IntegrationOutboxMessages.AsNoTracking().CountAsync());
+        var refusalsBefore = await Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking()
+            .CountAsync(a => a.EntityName == "EmployeeRoleGrant"));
+
+        await RunOutboxAsync();
+
+        var externalKey = await Factory.QueryDatabaseAsync(db => db.Employees.AsNoTracking()
+            .Where(e => e.Email == adminEmail)
+            .Select(e => e.ExternalIdentityKey)
+            .SingleAsync());
+        var refusalsAfter = await Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking()
+            .CountAsync(a => a.EntityName == "EmployeeRoleGrant"));
+        string[] loginRoles = int.TryParse(externalKey, CultureInfo.InvariantCulture, out var loginId)
+            ? await LoginRoleKeysAsync(loginId)
+            : [];
+        var hmLogins = await UserCountWithEmailAsync(hmEmail);
+        Assert.Multiple(() =>
+        {
+            Assert.That(outboxAfterRefusal, Is.EqualTo(outboxBefore), "A refused create queues no outbox message.");
+            Assert.That(externalKey, Is.Not.Null, "The outbox links the new login to the employee.");
+            Assert.That(loginRoles, Is.EqualTo(new[] { RoleGrantSeed.AdminRole }), "The outbox sync gives the login the position's ADMIN.");
+            Assert.That(refusalsAfter, Is.EqualTo(refusalsBefore), "The outbox path writes no Refused row.");
+            Assert.That(hmLogins, Is.Zero, "No login is created for the refused employee.");
+        });
+    }
+
     // ---------------------------------------------------------------- R5 scheduled position change
 
     [TestCase(RoleGrantSeed.PositionAdmin, RoleGrantSeed.AdminRole)]
@@ -434,46 +473,132 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
     }
 
     [Test]
-    public async Task AC12_AScheduledMoveIntoTheAdminPosition_IsAppliedWhenDue_WithoutASignedInUser()
+    public async Task AC12_AnAdminsScheduledMoveIntoTheAdminPosition_IsAppliedWhenDue_WithoutASignedInUser()
     {
+        // Round 2: the applier checks again as the scheduler, so the scheduler is a real login that holds ADMIN.
+        var scheduler = await AddTargetAsync("A-scheduler", loginRoles: [RoleGrantSeed.AdminRole]);
         var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionOrdinary);
-        await Factory.ChangeDatabaseAsync(db =>
-        {
-            var change = new EmployeeScheduledChange
-            {
-                EmployeeId = target.EmployeeId,
-                ChangeType = EmployeeScheduledChangeType.TransferPosition,
-                TargetReferenceId = RoleGrantSeed.PositionAdmin,
-                EffectiveAtUtc = DateTime.UtcNow.AddMinutes(-5),
-                Reason = "B28 AC-12, scheduled by an admin",
-                Status = EmployeeScheduledChangeStatus.Pending,
-                CreatedByUserId = 1,
-                CreatedAtUtc = DateTime.UtcNow.AddDays(-1),
-            };
-            db.EmployeeScheduledChanges.Add(change);
-            return Task.CompletedTask;
-        });
-        var changeId = await Factory.QueryDatabaseAsync(db => db.EmployeeScheduledChanges.AsNoTracking()
-            .Where(c => c.EmployeeId == target.EmployeeId)
-            .Select(c => c.Id)
-            .SingleAsync());
+        var changeId = await AddDueScheduledMoveAsync(target, RoleGrantSeed.PositionAdmin, scheduler.UserId);
+        var refusalsBefore = (await RefusalRowsAsync(Key(target))).Count;
 
-        using (var scope = Factory.Services.CreateScope())
-        {
-            var applier = scope.ServiceProvider.GetRequiredService<IEmployeeScheduledChangeApplier>();
-            await applier.ApplyDueChangesAsync();
-        }
+        await RunScheduledChangesAsync();
 
         var state = await StateAsync(target);
-        var status = await Factory.QueryDatabaseAsync(db => db.EmployeeScheduledChanges.AsNoTracking()
-            .Where(c => c.Id == changeId)
-            .Select(c => c.Status)
-            .SingleAsync());
+        var (status, _) = await ScheduledChangeAsync(changeId);
+        var refusalsAfter = (await RefusalRowsAsync(Key(target))).Count;
         Assert.Multiple(() =>
         {
             Assert.That(status, Is.EqualTo(EmployeeScheduledChangeStatus.Applied));
             Assert.That(state.JobPositionId, Is.EqualTo(RoleGrantSeed.PositionAdmin));
             Assert.That(state.LoginRoles, Is.EqualTo(RoleGrantSeed.AdminRole));
+            Assert.That(refusalsAfter, Is.EqualTo(refusalsBefore));
+        });
+    }
+
+    [Test]
+    public async Task R2_AnAdminScheduledThroughTheApi_IsAppliedWhenDue()
+    {
+        var scheduler = await AddTargetAsync("A-scheduler", loginRoles: [RoleGrantSeed.AdminRole]);
+        var admin = new TestUser($"Admin with a login holding ADMIN ({scheduler.Label})", scheduler.UserId, ["Admin"]);
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionOrdinary);
+        await ExpectScheduledAsync(admin, target, RoleGrantSeed.PositionLeaveAdmin);
+        await MakeScheduledChangesDueAsync(target);
+
+        await RunScheduledChangesAsync();
+
+        var state = await StateAsync(target);
+        Assert.Multiple(() =>
+        {
+            Assert.That(state.JobPositionId, Is.EqualTo(RoleGrantSeed.PositionLeaveAdmin));
+            Assert.That(state.LoginRoles, Is.EqualTo(RoleGrantSeed.LeaveAdminRole));
+        });
+    }
+
+    [Test]
+    public async Task R2_D1_SchedulingAMoveIntoTheCurrentPosition_Is400_AndNothingIsStored()
+    {
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionAdmin);
+        var before = await StateAsync(target);
+        var auditBefore = await AuditCountAsync();
+
+        var body = await ExpectStatusAsync(HmOther, HttpMethod.Post, ScheduledChanges(target), HttpStatusCode.BadRequest,
+            Schedule(RoleGrantSeed.PositionAdmin));
+
+        var after = await StateAsync(target);
+        var auditAfter = await AuditCountAsync();
+        Assert.Multiple(() =>
+        {
+            Assert.That(body, Does.Contain("does not change the current job position"));
+            Assert.That(after, Is.EqualTo(before));
+            Assert.That(auditAfter, Is.EqualTo(auditBefore));
+        });
+    }
+
+    [Test]
+    public async Task R2_D1_AStoredMoveIntoTheAdminPosition_ByANonAdmin_DoesNotReGrantAdminAfterADemotion()
+    {
+        // EO is in P-ADM. A move into P-ADM made by HM is already stored (as before round 2, when the same-position
+        // schedule skipped the check). An admin then demotes EO to P-ORD. When the job runs, ADMIN must not come back.
+        var hm = await AddTargetAsync("HM-scheduler", loginRoles: [RoleGrantSeed.HrManageRole]);
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionAdmin);
+        var changeId = await AddDueScheduledMoveAsync(target, RoleGrantSeed.PositionAdmin, hm.UserId);
+        await ExpectTransferredAsync(TestUsers.Admin, target, RoleGrantSeed.PositionOrdinary);
+
+        await ExpectRefusedWhenAppliedAsync(target, changeId, hm.UserId, RoleGrantSeed.AdminRole);
+        Assert.That((await StateAsync(target)).LoginRoles, Is.EqualTo(RoleGrantSeed.OrdinaryRole));
+    }
+
+    [Test]
+    public async Task R2_D2_ANonAdminsMove_DoesNotRemoveAdminGivenSinceItWasScheduled()
+    {
+        // HM schedules EO P-ORD -> P-ORD2 (allowed). An admin then promotes EO to P-ADM. When the job runs, the move
+        // would take ADMIN away, so it is refused and EO keeps P-ADM and ADMIN.
+        var hm = await AddTargetAsync("HM-scheduler", loginRoles: [RoleGrantSeed.HrManageRole]);
+        var hmUser = new TestUser($"HR manage user (HRMANAGE) with a login ({hm.Label})", hm.UserId, [RoleGrantSeed.HrManageRole]);
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionOrdinary);
+        await ExpectScheduledAsync(hmUser, target, RoleGrantSeed.PositionOrdinary2);
+        var changeId = await Factory.QueryDatabaseAsync(db => db.EmployeeScheduledChanges.AsNoTracking()
+            .Where(c => c.EmployeeId == target.EmployeeId)
+            .Select(c => c.Id)
+            .SingleAsync());
+        await MakeScheduledChangesDueAsync(target);
+        await ExpectTransferredAsync(TestUsers.Admin, target, RoleGrantSeed.PositionAdmin);
+
+        await ExpectRefusedWhenAppliedAsync(target, changeId, hm.UserId, RoleGrantSeed.AdminRole);
+        var state = await StateAsync(target);
+        Assert.Multiple(() =>
+        {
+            Assert.That(state.JobPositionId, Is.EqualTo(RoleGrantSeed.PositionAdmin));
+            Assert.That(state.LoginRoles, Is.EqualTo(RoleGrantSeed.AdminRole));
+        });
+    }
+
+    [Test]
+    public async Task R2_AStoredMoveWithNoRecordedScheduler_IsReCheckedAsANonAdmin()
+    {
+        // Changes stored before the actor was recorded count as a non-admin's (fail closed).
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionOrdinary);
+        var changeId = await AddDueScheduledMoveAsync(target, RoleGrantSeed.PositionAdmin, createdByUserId: null);
+
+        await ExpectRefusedWhenAppliedAsync(target, changeId, expectedActorUserId: null, RoleGrantSeed.AdminRole);
+    }
+
+    [Test]
+    public async Task R2_ANonAdminsOrdinaryMove_IsStillAppliedWhenDue()
+    {
+        var hm = await AddTargetAsync("HM-scheduler", loginRoles: [RoleGrantSeed.HrManageRole]);
+        var target = await AddTargetAsync("EO", positionId: RoleGrantSeed.PositionOrdinary);
+        var changeId = await AddDueScheduledMoveAsync(target, RoleGrantSeed.PositionOrdinary2, hm.UserId);
+
+        await RunScheduledChangesAsync();
+
+        var (status, _) = await ScheduledChangeAsync(changeId);
+        var state = await StateAsync(target);
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(EmployeeScheduledChangeStatus.Applied));
+            Assert.That(state.JobPositionId, Is.EqualTo(RoleGrantSeed.PositionOrdinary2));
+            Assert.That(state.LoginRoles, Is.EqualTo(RoleGrantSeed.OrdinaryRole2));
         });
     }
 
@@ -723,7 +848,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
 
         var body = await ExpectStatusAsync(user, method, path, HttpStatusCode.Forbidden, request);
 
-        AssertRefusalMessage(body, user, method, path, expectedRoleKeys);
+        AssertRefusalMessage(body, user, method, path);
         var after = await StateAsync(target);
         var refusals = await RefusalRowsAsync(key);
         var auditAfter = await AuditCountAsync();
@@ -733,7 +858,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             Assert.That(auditAfter, Is.EqualTo(auditBefore + 1), $"{user.Description} -> {method} {path}: exactly one audit row.");
             Assert.That(refusals, Has.Count.EqualTo(refusalsBefore + 1), $"{user.Description} -> {method} {path}: one Refused row for the target.");
         });
-        AssertRefusalRow(refusals[^1], user, route);
+        AssertRefusalRow(refusals[^1], user, route, expectedRoleKeys);
     }
 
     private async Task ExpectCreateRefusedAsync(TestUser user, int positionId, string roleKey)
@@ -747,7 +872,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
 
         var body = await ExpectStatusAsync(user, HttpMethod.Post, "/api/Employees", HttpStatusCode.Forbidden, NewEmployee(positionId, email));
 
-        AssertRefusalMessage(body, user, HttpMethod.Post, "/api/Employees", roleKey);
+        AssertRefusalMessage(body, user, HttpMethod.Post, "/api/Employees");
         var refusals = await RefusalRowsAsync("new");
         var withEmail = await EmployeeCountWithEmailAsync(email);
         var employeesAfter = await Factory.QueryDatabaseAsync(db => db.Employees.AsNoTracking().CountAsync());
@@ -763,7 +888,7 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             Assert.That(auditAfter, Is.EqualTo(auditBefore + 1));
             Assert.That(refusals, Has.Count.EqualTo(refusalsBefore + 1));
         });
-        AssertRefusalRow(refusals[^1], user, "CreateEmployee");
+        AssertRefusalRow(refusals[^1], user, "CreateEmployee", roleKey);
     }
 
     /// <summary>A refusal by the route's own capability check: today's bare 403, nothing changed, no guard audit row.</summary>
@@ -790,21 +915,23 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             await ExpectStatusAsync(user, method, path, HttpStatusCode.Forbidden, request);
     }
 
-    private static void AssertRefusalMessage(string body, TestUser user, HttpMethod method, string path, params string[] expectedRoleKeys)
+    /// <summary>Round 2: the message is generic and never names roles (they can say what the target holds).</summary>
+    private static void AssertRefusalMessage(string body, TestUser user, HttpMethod method, string path)
     {
         var message = ParseJson(body, user, method, path).GetProperty("message").GetString() ?? string.Empty;
-        Assert.That(message, Does.StartWith(RefusalPrefix), BodyMessage(user, method, path, "message", "to start with the B28 refusal", body));
-        foreach (var roleKey in expectedRoleKeys)
-            Assert.That(message, Does.Contain(roleKey), BodyMessage(user, method, path, "message", $"to name {roleKey}", body));
+        Assert.That(message, Is.EqualTo(RefusalMessage), BodyMessage(user, method, path, "message", "to be the B28 refusal", body));
     }
 
-    private static void AssertRefusalRow(AuditTrailEntry row, TestUser user, string route)
+    /// <summary>The audit row keeps the detail: route, actor and the admin-level role keys.</summary>
+    private static void AssertRefusalRow(AuditTrailEntry row, TestUser user, string route, params string[] expectedRoleKeys)
         => Assert.Multiple(() =>
         {
             Assert.That(row.Action, Is.EqualTo("Refused"));
             Assert.That(row.ActorUserId, Is.EqualTo(user.UserId));
             Assert.That(row.OldValuesJson, Is.Null);
             Assert.That(row.NewValuesJson, Does.Contain($"\"route\":\"{route}\""));
+            foreach (var roleKey in expectedRoleKeys)
+                Assert.That(row.NewValuesJson, Does.Contain($"\"{roleKey}\""), $"The audit row names {roleKey}.");
         });
 
     // ---------------------------------------------------------------- Helpers: allowed changes
@@ -886,6 +1013,105 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
             Assert.That(state.ExternalIdentityKey, Is.Not.Null, "The invited login is linked to the employee.");
         });
     }
+
+    // ---------------------------------------------------------------- Helpers: scheduled changes
+
+    /// <summary>
+    /// Runs the job: the change is refused as its scheduler, so it is cancelled with a reason, nothing about the target
+    /// changes (no sync either) and exactly one Refused audit row is written, with the scheduler as the actor.
+    /// </summary>
+    private async Task ExpectRefusedWhenAppliedAsync(Target target, int changeId, int? expectedActorUserId, params string[] expectedRoleKeys)
+    {
+        // The job's own status updates of the scheduled change are audited as usual, so they are left out of the count.
+        var before = await StateAsync(target);
+        var auditBefore = await AuditCountExceptScheduledChangesAsync();
+        var refusalsBefore = (await RefusalRowsAsync(Key(target))).Count;
+
+        await RunScheduledChangesAsync();
+
+        var after = await StateAsync(target);
+        var auditAfter = await AuditCountExceptScheduledChangesAsync();
+        var refusals = await RefusalRowsAsync(Key(target));
+        var (status, reason) = await ScheduledChangeAsync(changeId);
+        Assert.Multiple(() =>
+        {
+            Assert.That(status, Is.EqualTo(EmployeeScheduledChangeStatus.Cancelled));
+            Assert.That(reason, Does.StartWith("Refused when applied: " + RefusalMessage));
+            Assert.That(after, Is.EqualTo(before), "The person's position and roles must stay as they were.");
+            Assert.That(auditAfter, Is.EqualTo(auditBefore + 1), "Exactly one audit row.");
+            Assert.That(refusals, Has.Count.EqualTo(refusalsBefore + 1));
+        });
+        var row = refusals[^1];
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.Action, Is.EqualTo("Refused"));
+            Assert.That(row.ActorUserId, Is.EqualTo(expectedActorUserId));
+            Assert.That(row.NewValuesJson, Does.Contain("\"route\":\"ScheduledPositionChangeApplied\""));
+            foreach (var roleKey in expectedRoleKeys)
+                Assert.That(row.NewValuesJson, Does.Contain($"\"{roleKey}\""));
+        });
+    }
+
+    private async Task<int> AddDueScheduledMoveAsync(Target target, int positionId, int? createdByUserId)
+    {
+        var change = new EmployeeScheduledChange
+        {
+            EmployeeId = target.EmployeeId,
+            ChangeType = EmployeeScheduledChangeType.TransferPosition,
+            TargetReferenceId = positionId,
+            EffectiveAtUtc = DateTime.UtcNow.AddMinutes(-5),
+            Reason = "B28 scheduled move",
+            Status = EmployeeScheduledChangeStatus.Pending,
+            CreatedByUserId = createdByUserId,
+            CreatedAtUtc = DateTime.UtcNow.AddDays(-1),
+        };
+        await Factory.ChangeDatabaseAsync(db =>
+        {
+            db.EmployeeScheduledChanges.Add(change);
+            return Task.CompletedTask;
+        });
+        return change.Id;
+    }
+
+    /// <summary>Moves the target's pending changes into the past, so the job picks them up now.</summary>
+    private Task MakeScheduledChangesDueAsync(Target target)
+        => Factory.ChangeDatabaseAsync(async db =>
+        {
+            var changes = await db.EmployeeScheduledChanges
+                .Where(c => c.EmployeeId == target.EmployeeId && c.Status == EmployeeScheduledChangeStatus.Pending)
+                .ToListAsync();
+            foreach (var change in changes)
+                change.EffectiveAtUtc = DateTime.UtcNow.AddMinutes(-5);
+        });
+
+    /// <summary>Runs the integration outbox, as the background dispatcher does (no signed-in user), until it is empty.</summary>
+    private async Task RunOutboxAsync()
+    {
+        for (var pass = 0; pass < 10; pass++)
+        {
+            using var scope = Factory.Services.CreateScope();
+            var processor = scope.ServiceProvider.GetRequiredService<EMS.Application.Services.Integrations.IIntegrationOutboxProcessor>();
+            if (await processor.ProcessPendingAsync() == 0)
+                return;
+        }
+    }
+
+    /// <summary>Runs the scheduled-change job once, as the background worker does (no signed-in user).</summary>
+    private async Task RunScheduledChangesAsync()
+    {
+        using var scope = Factory.Services.CreateScope();
+        var applier = scope.ServiceProvider.GetRequiredService<IEmployeeScheduledChangeApplier>();
+        await applier.ApplyDueChangesAsync();
+    }
+
+    private Task<(EmployeeScheduledChangeStatus Status, string? Reason)> ScheduledChangeAsync(int changeId)
+        => Factory.QueryDatabaseAsync(async db =>
+        {
+            var change = await db.EmployeeScheduledChanges.AsNoTracking().SingleAsync(c => c.Id == changeId);
+            return (change.Status, change.FailureReason);
+        });
+
+    private static string Key(Target target) => target.EmployeeId.ToString(CultureInfo.InvariantCulture);
 
     // ---------------------------------------------------------------- Helpers: data
 
@@ -1004,6 +1230,10 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
 
     private Task<int> AuditCountAsync()
         => Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking().CountAsync());
+
+    private Task<int> AuditCountExceptScheduledChangesAsync()
+        => Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking()
+            .CountAsync(a => a.EntityName != nameof(EmployeeScheduledChange)));
 
     private Task<List<AuditTrailEntry>> RefusalRowsAsync(string entityKey)
         => Factory.QueryDatabaseAsync(db => db.AuditTrailEntries.AsNoTracking()

@@ -51,7 +51,7 @@ public sealed class RoleGrantAuditFailureTests : AccessTestFixture
             .CountAsync(a => a.EntityName == "EmployeeRoleGrant"));
         Assert.Multiple(() =>
         {
-            Assert.That(message, Is.EqualTo("Only an administrator can give or remove an admin-level role (ADMIN)."));
+            Assert.That(message, Is.EqualTo("Only an administrator can give or remove an admin-level role."));
             Assert.That(rows, Is.Zero);
             Assert.That(refusals, Is.Zero, "The failing audit repository wrote nothing.");
         });

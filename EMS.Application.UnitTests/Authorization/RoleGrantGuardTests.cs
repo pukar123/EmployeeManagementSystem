@@ -44,7 +44,8 @@ public class RoleGrantGuardTests
         var ex = Assert.ThrowsAsync<RoleGrantRefusedException>(() => context.Guard.EnsureAllowedAsync(
             RoleGrantRoute.DirectOverrides, employee, null, ["ORD"], ["ORD", "ADMIN"], CancellationToken.None));
 
-        Assert.That(ex!.Message, Is.EqualTo("Only an administrator can give or remove an admin-level role (ADMIN)."));
+        // The message is generic (it never names the target's roles); the audit row has the keys.
+        Assert.That(ex!.Message, Is.EqualTo("Only an administrator can give or remove an admin-level role."));
         Assert.That(ex.AdminLevelRoleKeys, Is.EqualTo(new[] { "ADMIN" }));
         Assert.That(context.AuditRows, Has.Count.EqualTo(1));
         var row = context.AuditRows[0];
@@ -68,6 +69,7 @@ public class RoleGrantGuardTests
             Assert.That(values.GetProperty("adminLevelAdded")[0].GetString(), Is.EqualTo("ADMIN"));
             Assert.That(values.GetProperty("adminLevelRemoved").GetArrayLength(), Is.EqualTo(0));
             Assert.That(values.GetProperty("isSelf").GetBoolean(), Is.False);
+            Assert.That(values.GetProperty("checkFailed").GetBoolean(), Is.False);
         });
         context.Audit.Verify(x => x.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
@@ -215,6 +217,9 @@ public class RoleGrantGuardTests
             RoleGrantRoute.DirectOverrides, NewEmployee(), null, ["ORD"], ["ORD2"], CancellationToken.None));
 
         Assert.That(ex!.AdminLevelRoleKeys, Is.EqualTo(new[] { "ORD", "ORD2" }));
+        Assert.That(ex.Message, Is.EqualTo(RoleGrantMessages.CheckFailed), "Fail closed says the check failed, not that the roles are admin-level.");
+        using var json = JsonDocument.Parse(context.AuditRows.Single().NewValuesJson!);
+        Assert.That(json.RootElement.GetProperty("checkFailed").GetBoolean(), Is.True);
     }
 
     [Test]
@@ -277,6 +282,85 @@ public class RoleGrantGuardTests
         Assert.That(stored, Is.EquivalentTo(new[] { "ORD", "ADMIN" }));
         Assert.That(given, Is.EquivalentTo(new[] { "ORD2" }));
     }
+
+    [Test]
+    public async Task ScheduledChange_ByAnAdminScheduler_IsAllowed()
+    {
+        var context = new GuardContext([]);
+        context.Gateway
+            .Setup(x => x.GetRoleKeysForUserAsync(77, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { "Admin" });
+
+        await context.Guard.EnsureScheduledChangeAllowedAsync(
+            ScheduledChange(createdByUserId: 77), NewEmployee(), ["ORD"], ["ADMIN"], CancellationToken.None);
+
+        Assert.That(context.AuditRows, Is.Empty);
+    }
+
+    [Test]
+    public void ScheduledChange_ByANonAdminScheduler_IsRefused_AndAuditedAsTheScheduler()
+    {
+        // The signed-in caller (none in the background job) does not matter; the scheduler does.
+        var context = new GuardContext(["ADMIN"]);
+        context.Gateway
+            .Setup(x => x.GetRoleKeysForUserAsync(78, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new[] { "HRMANAGE" });
+
+        Assert.ThrowsAsync<RoleGrantRefusedException>(() => context.Guard.EnsureScheduledChangeAllowedAsync(
+            ScheduledChange(createdByUserId: 78), NewEmployee(id: 9), ["ADMIN"], ["ORD2"], CancellationToken.None));
+
+        var row = context.AuditRows.Single();
+        using var json = JsonDocument.Parse(row.NewValuesJson!);
+        Assert.Multiple(() =>
+        {
+            Assert.That(row.ActorUserId, Is.EqualTo(78));
+            Assert.That(row.ActorEmail, Is.EqualTo("scheduler@example.com"));
+            Assert.That(row.CorrelationId, Is.EqualTo("scheduled-change:5"));
+            Assert.That(json.RootElement.GetProperty("route").GetString(), Is.EqualTo("ScheduledPositionChangeApplied"));
+            Assert.That(json.RootElement.GetProperty("adminLevelRemoved")[0].GetString(), Is.EqualTo("ADMIN"));
+        });
+    }
+
+    [Test]
+    public void ScheduledChange_WithNoRecordedScheduler_CountsAsANonAdmin()
+    {
+        var context = new GuardContext(["ADMIN"]);
+
+        Assert.ThrowsAsync<RoleGrantRefusedException>(() => context.Guard.EnsureScheduledChangeAllowedAsync(
+            ScheduledChange(createdByUserId: null), NewEmployee(), [], ["ADMIN"], CancellationToken.None));
+    }
+
+    [Test]
+    public void ScheduledChange_WhenTheSchedulersRolesCannotBeRead_CountsAsANonAdmin()
+    {
+        var context = new GuardContext([]);
+        context.Gateway
+            .Setup(x => x.GetRoleKeysForUserAsync(79, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("user management unavailable"));
+
+        Assert.ThrowsAsync<RoleGrantRefusedException>(() => context.Guard.EnsureScheduledChangeAllowedAsync(
+            ScheduledChange(createdByUserId: 79), NewEmployee(), [], ["ADMIN"], CancellationToken.None));
+    }
+
+    [Test]
+    public async Task ScheduledChange_ByANonAdmin_ChangingOnlyOrdinaryRoles_IsAllowed()
+    {
+        var context = new GuardContext([]);
+
+        await context.Guard.EnsureScheduledChangeAllowedAsync(
+            ScheduledChange(createdByUserId: null), NewEmployee(), ["ORD"], ["ORD2"], CancellationToken.None);
+
+        Assert.That(context.AuditRows, Is.Empty);
+    }
+
+    private static EmployeeScheduledChange ScheduledChange(int? createdByUserId)
+        => new()
+        {
+            Id = 5,
+            ChangeType = EmployeeScheduledChangeType.TransferPosition,
+            CreatedByUserId = createdByUserId,
+            CreatedByEmail = createdByUserId is null ? null : "scheduler@example.com",
+        };
 
     private static Employee NewEmployee(int id = 1, string? externalIdentityKey = null)
         => new() { Id = id, ExternalIdentityKey = externalIdentityKey };

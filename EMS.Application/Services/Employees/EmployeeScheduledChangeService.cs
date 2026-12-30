@@ -49,11 +49,10 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
 
         ValidateRequest(employee, request);
 
-        if (request.ChangeType == EmployeeScheduledChangeType.TransferPosition
-            && employee.JobPositionId != request.TargetReferenceId)
+        if (request.ChangeType == EmployeeScheduledChangeType.TransferPosition)
         {
-            // B28 (R5): checked when the change is scheduled. The applier runs it later without a signed-in user and
-            // does not check again (B28 FR-4, N2).
+            // B28 (R5): checked when the change is scheduled, and again when the applier runs it (as this user,
+            // against the roles held then; B28 round 2).
             var rolesNow = await _roleGrantGuard.GetHeldRoleKeysAsync(employee, cancellationToken);
             var rolesAfter = await _roleGrantGuard.GetEffectiveRoleKeysAsync(
                 employee.Id,
@@ -149,8 +148,12 @@ public sealed class EmployeeScheduledChangeService : IEmployeeScheduledChangeSer
                 if (request.TargetStatus == EmploymentStatus.Terminated)
                     throw new BusinessRuleException("Use terminate for ending employment.");
                 break;
-            case EmployeeScheduledChangeType.TransferDepartment:
             case EmployeeScheduledChangeType.TransferPosition:
+                // B28 round 2: a move into the current position changes nothing now, and would skip the role check.
+                if (employee.JobPositionId == request.TargetReferenceId)
+                    throw new BusinessRuleException("Position transfer does not change the current job position.");
+                break;
+            case EmployeeScheduledChangeType.TransferDepartment:
             case EmployeeScheduledChangeType.TransferManager:
                 break;
             case EmployeeScheduledChangeType.RestoreRecord:

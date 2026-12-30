@@ -47,7 +47,7 @@ public sealed class RoleGrantWithoutRoleMetadataTests : AccessTestFixture
             .CountAsync(a => a.EntityName == "EmployeeRoleGrant" && a.EntityKey == "2850" && a.Action == "Refused"));
         Assert.Multiple(() =>
         {
-            Assert.That(message, Is.EqualTo("Only an administrator can give or remove an admin-level role (ADMIN)."));
+            Assert.That(message, Is.EqualTo("Only an administrator can give or remove an admin-level role."));
             Assert.That(rows, Is.Zero);
             Assert.That(refusals, Is.EqualTo(1));
         });

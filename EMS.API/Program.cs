@@ -176,7 +176,8 @@ try
     builder.Services.AddScoped<IEmployeeBusinessDateHelper, EmployeeBusinessDateHelper>();
     builder.Services.AddScoped<IEmployeeScheduledChangeService, EmployeeScheduledChangeService>();
     builder.Services.AddScoped<IEmployeeScheduledChangeApplier, EmployeeScheduledChangeApplier>();
-    builder.Services.AddScoped<IEmployeeInvitationService, InProcessEmployeeInvitationService>();
+    builder.Services.AddScoped<IEmployeeInvitationGateway, InProcessEmployeeInvitationService>();
+    builder.Services.AddScoped<IEmployeeInvitationService, EmployeeInvitationService>();
     builder.Services.AddScoped<EMS.Application.Services.Integrations.IIntegrationOutboxWriter, EMS.Application.Services.Integrations.IntegrationOutboxWriter>();
     builder.Services.AddScoped<EMS.Application.Services.Integrations.IIntegrationOutboxProcessor, EMS.Application.Services.Integrations.IntegrationOutboxProcessor>();
     builder.Services.AddScoped<IOrganizationService, OrganizationService>();

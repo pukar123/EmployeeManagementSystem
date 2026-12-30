@@ -26,4 +26,7 @@ public enum RoleGrantRoute
 
     /// <summary>R7: <c>POST api/Employees/{id}/invitations</c>.</summary>
     SendInvitation = 7,
+
+    /// <summary>R5 at apply time: the background job applying a scheduled position change, checked as its scheduler.</summary>
+    ScheduledPositionChangeApplied = 8,
 }

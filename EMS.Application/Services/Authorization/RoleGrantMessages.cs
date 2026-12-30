@@ -1,13 +1,14 @@
-using System.Globalization;
-
 namespace EMS.Application.Services.Authorization;
 
-/// <summary>B28: the refusal message for a role change only an admin may make.</summary>
+/// <summary>
+/// B28: the refusal messages for a role change only an admin may make. They never name roles: the roles can say what
+/// the target person holds. The audit row keeps the detail.
+/// </summary>
 public static class RoleGrantMessages
 {
-    /// <summary>Format with the admin-level role keys that caused the refusal, comma separated.</summary>
-    public const string AdminLevelRoleDenied = "Only an administrator can give or remove an admin-level role ({0}).";
+    public const string AdminLevelRoleDenied = "Only an administrator can give or remove an admin-level role.";
 
-    public static string ForRoleKeys(IEnumerable<string> roleKeys)
-        => string.Format(CultureInfo.InvariantCulture, AdminLevelRoleDenied, string.Join(", ", roleKeys));
+    /// <summary>The guard could not work out which roles are admin-level, so it refused (fail closed).</summary>
+    public const string CheckFailed =
+        "The role change could not be checked, so it was not made. Try again, or ask an administrator.";
 }

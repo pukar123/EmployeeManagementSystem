@@ -92,7 +92,7 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
         _adminLevelCapabilityKeys = adminLevelCapabilityKeys;
     }
 
-    public async Task EnsureAllowedAsync(
+    public Task EnsureAllowedAsync(
         RoleGrantRoute route,
         Employee? employee,
         int? loginUserId,
@@ -101,7 +101,62 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
         CancellationToken cancellationToken = default)
     {
         var caller = _identityContext.GetCurrent();
-        if (AdminLevelAccess.IsAdmin(caller.RoleKeys))
+        return CheckAsync(
+            route,
+            employee,
+            loginUserId,
+            AdminLevelAccess.IsAdmin(caller.RoleKeys),
+            caller,
+            _auditContext.GetCurrentUser(),
+            _auditContext.GetCorrelationId(),
+            rolesNow,
+            rolesAfter,
+            cancellationToken);
+    }
+
+    public async Task EnsureScheduledChangeAllowedAsync(
+        EmployeeScheduledChange change,
+        Employee employee,
+        IEnumerable<string> rolesNow,
+        IEnumerable<string> rolesAfter,
+        CancellationToken cancellationToken = default)
+    {
+        // No one is signed in when a scheduled change is applied, so the actor is the person who scheduled it.
+        // A change with no recorded actor (made before B28) counts as made by a non-admin.
+        var actor = new UserIdentitySnapshot
+        {
+            UserId = change.CreatedByUserId,
+            Email = change.CreatedByEmail,
+            UserName = change.CreatedByUserName,
+        };
+        var actorIsAdmin = await IsAdminLoginAsync(change.CreatedByUserId, cancellationToken);
+
+        await CheckAsync(
+            RoleGrantRoute.ScheduledPositionChangeApplied,
+            employee,
+            loginUserId: null,
+            actorIsAdmin,
+            actor,
+            actor,
+            correlationId: $"scheduled-change:{change.Id.ToString(CultureInfo.InvariantCulture)}",
+            rolesNow,
+            rolesAfter,
+            cancellationToken);
+    }
+
+    private async Task CheckAsync(
+        RoleGrantRoute route,
+        Employee? employee,
+        int? loginUserId,
+        bool actorIsAdmin,
+        UserIdentitySnapshot actor,
+        UserIdentitySnapshot auditActor,
+        string? correlationId,
+        IEnumerable<string> rolesNow,
+        IEnumerable<string> rolesAfter,
+        CancellationToken cancellationToken)
+    {
+        if (actorIsAdmin)
             return;
 
         var now = Normalize(rolesNow);
@@ -113,15 +168,18 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
 
         var changed = added.Concat(removed).ToHashSet(StringComparer.Ordinal);
         IReadOnlySet<string> adminLevel;
+        var checkFailed = false;
         try
         {
             adminLevel = await GetAdminLevelRoleKeysAsync(changed, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // Fail closed: when the admin-level set cannot be worked out, every changed role counts as admin-level.
+            // Fail closed: when the admin-level set cannot be worked out, the change is refused. The audit row lists
+            // every changed role and says the check failed; the message says so too (not that the roles are admin-level).
             _logger.LogError(ex, "Role grant check could not read the admin-level roles; refusing route {Route}.", route);
             adminLevel = changed;
+            checkFailed = true;
         }
 
         var adminLevelAdded = added.Where(adminLevel.Contains).OrderBy(k => k, StringComparer.Ordinal).ToList();
@@ -131,27 +189,50 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
 
         loginUserId ??= LinkedUserId(employee);
         var isSelf = employee is not null
-            && caller.UserId is int callerUserId
+            && actor.UserId is int actorUserId
             && string.Equals(
                 employee.ExternalIdentityKey,
-                callerUserId.ToString(CultureInfo.InvariantCulture),
+                actorUserId.ToString(CultureInfo.InvariantCulture),
                 StringComparison.Ordinal);
 
         _logger.LogWarning(
             "Role grant refused: route {Route}, employee {EmployeeId}, login {LoginUserId}, actor {ActorUserId}, " +
-            "admin-level added {AdminLevelAdded}, removed {AdminLevelRemoved}, self {IsSelf}.",
+            "admin-level added {AdminLevelAdded}, removed {AdminLevelRemoved}, self {IsSelf}, check failed {CheckFailed}.",
             route,
             employee?.Id,
             loginUserId,
-            caller.UserId,
+            actor.UserId,
             string.Join(",", adminLevelAdded),
             string.Join(",", adminLevelRemoved),
-            isSelf);
+            isSelf,
+            checkFailed);
 
-        await WriteRefusalAuditAsync(route, employee, loginUserId, adminLevelAdded, adminLevelRemoved, isSelf, cancellationToken);
+        await WriteRefusalAuditAsync(
+            new RefusalDetails(route, employee, loginUserId, adminLevelAdded, adminLevelRemoved, isSelf, checkFailed),
+            auditActor,
+            correlationId,
+            cancellationToken);
 
+        // The message never names the roles (they can say what the target holds); the audit row has the detail.
         throw new RoleGrantRefusedException(
+            checkFailed ? RoleGrantMessages.CheckFailed : RoleGrantMessages.AdminLevelRoleDenied,
             adminLevelAdded.Concat(adminLevelRemoved).Distinct(StringComparer.Ordinal).OrderBy(k => k, StringComparer.Ordinal).ToList());
+    }
+
+    private async Task<bool> IsAdminLoginAsync(int? userId, CancellationToken cancellationToken)
+    {
+        if (userId is not int id)
+            return false;
+
+        try
+        {
+            return AdminLevelAccess.IsAdmin(await _gateway.GetRoleKeysForUserAsync(id, cancellationToken));
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not read the roles of user {UserId}; treating them as a non-admin.", id);
+            return false;
+        }
     }
 
     public async Task<IReadOnlyList<string>> GetHeldRoleKeysAsync(Employee employee, CancellationToken cancellationToken = default)
@@ -252,41 +333,38 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
     /// write is logged and the request is still refused.
     /// </summary>
     private async Task WriteRefusalAuditAsync(
-        RoleGrantRoute route,
-        Employee? employee,
-        int? loginUserId,
-        IReadOnlyList<string> adminLevelAdded,
-        IReadOnlyList<string> adminLevelRemoved,
-        bool isSelf,
+        RefusalDetails details,
+        UserIdentitySnapshot actor,
+        string? correlationId,
         CancellationToken cancellationToken)
     {
         try
         {
-            var actor = _auditContext.GetCurrentUser();
             var entry = new AuditTrailEntry
             {
                 EntityName = AuditEntityName,
-                EntityKey = employee is null
+                EntityKey = details.Employee is null
                     ? NewEmployeeAuditKey
-                    : employee.Id.ToString(CultureInfo.InvariantCulture),
+                    : details.Employee.Id.ToString(CultureInfo.InvariantCulture),
                 Action = AuditRefusedAction,
                 OldValuesJson = null,
                 NewValuesJson = JsonSerializer.Serialize(
                     new
                     {
-                        route = route.ToString(),
-                        employeeId = employee?.Id,
-                        loginUserId,
-                        adminLevelAdded,
-                        adminLevelRemoved,
-                        isSelf,
+                        route = details.Route.ToString(),
+                        employeeId = details.Employee?.Id,
+                        loginUserId = details.LoginUserId,
+                        adminLevelAdded = details.AdminLevelAdded,
+                        adminLevelRemoved = details.AdminLevelRemoved,
+                        isSelf = details.IsSelf,
+                        checkFailed = details.CheckFailed,
                     },
                     AuditJson),
                 ChangedAtUtc = DateTime.UtcNow,
                 ActorUserId = actor.UserId,
                 ActorEmail = actor.Email,
                 ActorUserName = actor.UserName,
-                CorrelationId = _auditContext.GetCorrelationId(),
+                CorrelationId = correlationId,
             };
 
             await _auditEntries.AddAsync(entry, cancellationToken);
@@ -294,9 +372,18 @@ public sealed class RoleGrantGuard : IRoleGrantGuard
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            _logger.LogError(ex, "Could not write the refused role grant audit row for route {Route}.", route);
+            _logger.LogError(ex, "Could not write the refused role grant audit row for route {Route}.", details.Route);
         }
     }
+
+    private sealed record RefusalDetails(
+        RoleGrantRoute Route,
+        Employee? Employee,
+        int? LoginUserId,
+        IReadOnlyList<string> AdminLevelAdded,
+        IReadOnlyList<string> AdminLevelRemoved,
+        bool IsSelf,
+        bool CheckFailed);
 
     private static int? LinkedUserId(Employee? employee)
         => int.TryParse(employee?.ExternalIdentityKey, NumberStyles.Integer, CultureInfo.InvariantCulture, out var userId)

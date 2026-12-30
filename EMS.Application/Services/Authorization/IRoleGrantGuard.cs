@@ -30,6 +30,19 @@ public interface IRoleGrantGuard
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The same check when the background job applies a scheduled position change (B28 round 2): the actor is the
+    /// person who scheduled it (<see cref="EmployeeScheduledChange.CreatedByUserId"/>), an admin when their login holds
+    /// an admin role key now. A change with no recorded actor counts as a non-admin's. Throws
+    /// <see cref="RoleGrantRefusedException"/> when refused.
+    /// </summary>
+    Task EnsureScheduledChangeAllowedAsync(
+        EmployeeScheduledChange change,
+        Employee employee,
+        IEnumerable<string> rolesNow,
+        IEnumerable<string> rolesAfter,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// The roles the person holds now: the linked login's User Management roles when the employee has a login,
     /// otherwise the employee's role assignment rows.
     /// </summary>
