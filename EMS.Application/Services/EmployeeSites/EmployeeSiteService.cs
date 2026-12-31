@@ -1,6 +1,7 @@
 using EMS.Application.DTOs.Employee;
 using EMS.Application.DTOs.Site;
 using EMS.Application.Mapping;
+using EMS.Application.Services.Employees;
 using EMS.Domain.DbModels;
 using EMS.Domain.Repositories.Interface;
 using Microsoft.EntityFrameworkCore;
@@ -13,15 +14,18 @@ public sealed class EmployeeSiteService : IEmployeeSiteService
     private readonly IBaseRepository<EmployeeSite> _employeeSiteRepository;
     private readonly IBaseRepository<Employee> _employeeRepository;
     private readonly IBaseRepository<Site> _siteRepository;
+    private readonly IEmployeeAccessService _employeeAccess;
 
     public EmployeeSiteService(
         IBaseRepository<EmployeeSite> employeeSiteRepository,
         IBaseRepository<Employee> employeeRepository,
-        IBaseRepository<Site> siteRepository)
+        IBaseRepository<Site> siteRepository,
+        IEmployeeAccessService employeeAccess)
     {
         _employeeSiteRepository = employeeSiteRepository;
         _employeeRepository = employeeRepository;
         _siteRepository = siteRepository;
+        _employeeAccess = employeeAccess;
     }
 
     public async Task<IReadOnlyList<SiteResponseModel>?> GetSitesForEmployeeAsync(int employeeId, CancellationToken cancellationToken = default)
@@ -40,8 +44,17 @@ public sealed class EmployeeSiteService : IEmployeeSiteService
         return sites.Select(SiteMapper.ToResponse).ToList();
     }
 
+    /// <summary>
+    /// The full record of every employee linked to the site (archived ones included), or null if the site is
+    /// missing or deleted. B29: only callers who may view employees (admin, or <c>employees.view</c> or a capability
+    /// that implies it) get the list. The check runs before the site lookup, so a caller without that right cannot
+    /// tell whether a site exists.
+    /// </summary>
+    /// <exception cref="BusinessRuleException">The caller may not view employees (<see cref="EmployeeAccessMessages.Denied"/>).</exception>
     public async Task<IReadOnlyList<EmployeeResponseModel>?> GetEmployeesForSiteAsync(int siteId, CancellationToken cancellationToken = default)
     {
+        await _employeeAccess.EnsureCanViewEmployeesAsync(cancellationToken);
+
         var site = await _siteRepository.GetByIdAsync(siteId, cancellationToken);
         if (site is null || site.IsDeleted)
             return null;

@@ -439,12 +439,13 @@ Acceptance:
 - Admins can still do all three; "who can do what" tests cover each route.
 
 ## B29 — Stop the site staff list leaking personal details
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend
 Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: `GET api/Sites/{id}/employees` returns date of birth, phone, email and archive reason to any signed-in user, without the `employees.view` check used elsewhere. Apply the same employee-visibility rules (or return only names and positions to users without `employees.view`).
+Done-note: 2027-01-01 feature/b29-site-staff-privacy (403 without employees.view; no other leaking endpoint found)
 Acceptance:
 - A plain employee gets either 403 or a list without personal details; an admin or `employees.view` holder sees what they see today.
 - Integration tests cover both.
@@ -495,6 +496,7 @@ Depends-on: B06
 Sources: Reviewer 2026-11-22 (B06 review)
 Goal: Since B06 a role given the `leave.admin` menu counts as a leave admin, but nothing limits that person to their own organisation: they can run accrual or year reset, edit leave types and see the summary and any employee's leave across organisations. Scope leave-admin actions to the caller's linked employee's organisation (full admins keep cross-organisation access).
 Acceptance:
+- (BA and Reviewer 2027-01-01, B29) employees.view holders see employees in every organisation (directory, export, employee by id, history, site staff list); limit them to their own organisation.
 - (Reviewer 2026-12-24, B20) The compliance page and the manual-changes list follow organisation scoping if more than one organisation per instance is ever allowed.
 - (Reviewer 2026-12-23, B19) Balance adjustments, manual openings and reversals, and (once opened to leave admins) run voids, are limited to the leave admin's own organisation.
 - (Reviewer 2026-12-22, B18) The balance explanation endpoint for another employee follows the same organisation scoping (leave admins see only their own organisation).
@@ -660,6 +662,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2027-01-01, B29) The two Low notes in the B29 review.
 - (Reviewer and Tester 2026-12-31, B28) Role-guard tidy-ups: R3–R5 return 503 when User Management is unavailable; a cancelled scheduled change says plainly when it was refused because the scheduler is no longer an admin; correct requirement AC-24 wording (messages no longer name roles).
 - (Reviewer 2026-12-30, B26) Test harness tidy-ups: a failed leave upload in LeaveAccessTests says which request it was for again (LeaveAccessTests.cs:327), and the other small notes in the B26 review.
 - (Reviewer 2026-12-29, B24) EF tool manifest tidy-ups: the CI version notice check matches exactly, not a substring (ci.yml:237); invalid manifest JSON fails the test with a clear message instead of throwing; the no-global-install guard also catches other spellings of a global tool install; confirm Dependabot updates .config/dotnet-tools.json once it runs.
@@ -715,3 +718,15 @@ Acceptance:
 - Removing, demoting, archiving or terminating the last active admin is refused with a clear message, for admins too.
 - Only admins can change an admin's sign-in email.
 - "Who can do what" tests cover each route.
+
+## B50 — Guard full employee records at the service, not only the controller
+Status: Todo
+Risk: Medium
+Areas: backend
+Depends-on: B29
+Sources: Reviewer 2027-01-01 (B29 review, C1)
+Goal: EmployeeService.GetAllAsync and GetByIdAsync return the full employee record (date of birth, phone, email, archive reason) with no visibility check of their own, so a new endpoint that reuses them would leak personal data again; B29's architecture test only catches new uses of the mapper. Move the employees.view check into those service methods (or give them a guarded wrapper) and extend the architecture test to cover them.
+Acceptance:
+- Calling either method without employees.view (and not admin) is refused inside the service.
+- Existing screens and tests behave as today.
+- The architecture test fails if a new caller bypasses the guarded methods.

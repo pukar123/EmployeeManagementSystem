@@ -70,8 +70,16 @@ public class SitesController : ControllerBase
         int siteId,
         CancellationToken cancellationToken)
     {
-        var items = await _employeeSiteService.GetEmployeesForSiteAsync(siteId, cancellationToken);
-        return items is null ? NotFound() : Ok(items);
+        try
+        {
+            var items = await _employeeSiteService.GetEmployeesForSiteAsync(siteId, cancellationToken);
+            return items is null ? NotFound() : Ok(items);
+        }
+        catch (BusinessRuleException ex)
+        {
+            // B29: callers who may not view employees get a bare 403, as on the other employee reads.
+            return EmployeeControllerHelpers.HandleBusinessRule(ex);
+        }
     }
 
     [Authorize(Policy = AuthorizationPolicyNames.OrganizationAdmin)]
