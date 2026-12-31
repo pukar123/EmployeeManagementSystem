@@ -415,3 +415,20 @@
   - Before deploying, run the SQL check in the release notes to list any position changes booked before this update; they will be re-checked when they apply.
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
   - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step after deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2027-01-01 — B29 Stop the site staff list showing personal details
+- Outcome: Done (1 build round)
+- What changed:
+  - The site staff list used to show every employee's date of birth, phone, email and archive reason to anyone signed in. Now anyone without permission to view employees gets "access denied" (without even learning whether the site exists); admins and people with that permission see exactly what they did before.
+  - No screen in the website used this list, so nothing changes for anyone in the app.
+  - A full search found no other place leaking personal details this way.
+  - A new automatic check flags new code that sends out full employee records.
+  - No database change.
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green first time; 28 new tests.
+- Reviewer: approved. Remaining: make the check itself live in the employee service so a future screen can't reuse it unguarded (new task B50); limit employee viewers to their own organisation (added to B33).
+- PR: see the B29 pull request into development
+- Needs the CEO:
+  - Consider moving B49 (protect admins from being removed) up the roadmap.
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step and the B28 pre-release check before deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
