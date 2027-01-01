@@ -432,3 +432,21 @@
   - Consider moving B49 (protect admins from being removed) up the roadmap.
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
   - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step and the B28 pre-release check before deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2027-01-02 — B30 One definition of "admin" across EMS
+- Outcome: Done (1 build round)
+- What changed:
+  - EMS decided "is this person an admin?" in 36 places and three different ways, so someone with the "Administrator" role got in on some screens and was refused on others. Now one rule is used everywhere: a role named ADMIN or ADMINISTRATOR, in any capitals, is a full admin.
+  - Eight automatic checks stop anyone adding a different admin check later; 44 tests confirm ADMIN and Administrator get the same answer in every area.
+  - Website: the "My team" screen no longer guesses whether you're an admin.
+  - Who gains what: only people with the "Administrator" role, who now also get the admin screens they were refused before (shifts, tasks, onboarding templates, managing sign-ins, passwords and roles, menus and organisation settings). Nobody loses anything.
+  - No database change.
+- Risk: High (auto-approved by CEO standing decision)
+- Tests: all six GitHub checks green on every push; about 180 new tests; website checks pass.
+- Reviewer: approved; confirmed a non-admin can't create or rename a role to "Administrator". Two older risks that B30 now also gives to Administrator users were added to B49: an admin can set another admin's password with no record and without signing them out, and an admin can rename a widely held role to "Administrator" to make all its holders admins at once.
+- PR: see the B30 pull request into development
+- Needs the CEO:
+  - Please confirm you're happy that anyone with the "Administrator" role is a full admin, including setting other users' passwords. If Administrator was meant to be a lesser role, say so and I'll change it.
+  - Strongly suggest moving B49 (protect admins) up the roadmap.
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step and the B28 pre-release check before deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
