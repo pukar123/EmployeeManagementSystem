@@ -1,9 +1,9 @@
+using EMS.API.Auth;
 using EMS.Application.DTOs.Onboarding;
 using EMS.Application.Services.Onboarding;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Pukar.Shared;
-using Pukar.Usermanagement.Contracts.Roles;
 
 namespace EMS.API.Controllers;
 
@@ -43,7 +43,7 @@ public sealed class OnboardingChecklistTemplatesController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.OnboardingAdmin)]
     public async Task<ActionResult<OnboardingChecklistTemplateResponseModel>> Create(
         [FromBody] CreateOnboardingChecklistTemplateRequestModel request,
         CancellationToken cancellationToken)
@@ -60,7 +60,7 @@ public sealed class OnboardingChecklistTemplatesController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.OnboardingAdmin)]
     public async Task<ActionResult<OnboardingChecklistTemplateResponseModel>> Update(
         int id,
         [FromBody] UpdateOnboardingChecklistTemplateRequestModel request,
@@ -78,7 +78,7 @@ public sealed class OnboardingChecklistTemplatesController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.OnboardingAdmin)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
         try

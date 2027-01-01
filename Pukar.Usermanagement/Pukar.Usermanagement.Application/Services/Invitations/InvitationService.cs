@@ -4,6 +4,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Pukar.Shared;
 
+using Pukar.Shared.Authorization;
+
 using Pukar.Usermanagement.Application.Options;
 
 using Pukar.Usermanagement.Application.Services.Email;
@@ -559,11 +561,9 @@ public sealed class InvitationService : IInvitationService
 
         var roleNames = await _userRoles.GetRoleNamesForUserAsync(userId, cancellationToken);
 
-        return roleNames.Any(name =>
+        // B30: the one shared admin rule, so an Administrator account (any case) is protected like an Admin account.
 
-            string.Equals(name, WellKnownRoles.Admin, StringComparison.OrdinalIgnoreCase)
-
-            || string.Equals(name, WellKnownRoles.AdminNormalizedName, StringComparison.OrdinalIgnoreCase));
+        return AdminRoles.IsAdmin(roleNames);
 
     }
 

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Pukar.Usermanagement.Contracts.Auth;
 using Pukar.Usermanagement.Contracts.Roles;
 using Pukar.Usermanagement.Contracts.UserRoles;
 using Pukar.Usermanagement.Contracts.Users;
@@ -12,7 +13,7 @@ namespace Pukar.Usermanagement.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Roles = WellKnownRoles.Admin)]
+[Authorize(Policy = UserManagementPolicyNames.UserAdmin)]
 public sealed class UsersController : ControllerBase
 {
     private readonly IUserAdminService _users;

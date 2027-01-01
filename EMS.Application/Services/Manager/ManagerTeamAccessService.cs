@@ -11,12 +11,6 @@ public sealed class ManagerTeamAccessService : IManagerTeamAccessService
 {
     private const string ManagerTeamMenuKey = "manager.team";
 
-    private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)
-    {
-        "ADMIN",
-        "ADMINISTRATOR",
-    };
-
     private readonly IIdentityContext _identityContext;
     private readonly ILinkedEmployeeService _linkedEmployeeService;
     private readonly IPermissionEvaluator _permissionEvaluator;
@@ -126,11 +120,9 @@ public sealed class ManagerTeamAccessService : IManagerTeamAccessService
             throw new BusinessRuleException("Manager was not found.");
     }
 
+    // B30: the one shared admin rule (ADMIN or ADMINISTRATOR, any case).
     private bool IsAdmin()
-    {
-        var actor = _identityContext.GetCurrent();
-        return actor.RoleKeys.Any(role => AdminRoleKeys.Contains(role));
-    }
+        => AdminLevelAccess.IsAdmin(_identityContext.GetCurrent().RoleKeys);
 
     private async Task<int?> ResolveManagerTeamMenuIdAsync(CancellationToken cancellationToken)
     {
