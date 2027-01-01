@@ -770,6 +770,38 @@ public sealed class RoleGrantAccessTests : AccessTestFixture
         await ExpectStatusAsync(admin, HttpMethod.Delete, roleToDelete, HttpStatusCode.NoContent);
     }
 
+    /// <summary>
+    /// B30 AC-25 (B28 R12 for A2, left for B30): a user whose role is <c>Administrator</c> uses the User Management user
+    /// and role screens exactly as an Admin does. The test creates its own login and role, so it does not touch the
+    /// rows the admin-only test above checks.
+    /// </summary>
+    [Test]
+    public async Task B30_AC25_UserManagementUserAndRoleScreens_WorkForAdministrator()
+    {
+        const string email = "b30-um-a2@example.com";
+        var created = await ExpectStatusAsync(A2, HttpMethod.Post, "/api/Users", HttpStatusCode.Created,
+            new CreateUserRequestModel { Email = email, UserName = "B30 UM A2", Password = Password });
+        var userId = ParseJson(created, A2, HttpMethod.Post, "/api/Users").GetProperty("id").GetInt32();
+
+        await ExpectStatusAsync(A2, HttpMethod.Get, "/api/Users", HttpStatusCode.OK);
+        await ExpectStatusAsync(A2, HttpMethod.Get, $"/api/Users/{userId}", HttpStatusCode.OK);
+        await ExpectStatusAsync(A2, HttpMethod.Put, $"/api/Users/{userId}", HttpStatusCode.OK,
+            new UpdateUserRequestModel { Email = email, UserName = "B30 UM A2 Renamed", IsActive = true });
+        await ExpectStatusAsync(A2, HttpMethod.Post, $"/api/Users/{userId}/password", HttpStatusCode.NoContent,
+            new AdminSetPasswordRequestModel { NewPassword = Password, RequirePasswordChange = true });
+        await ExpectStatusAsync(A2, HttpMethod.Get, $"/api/Users/{userId}/roles", HttpStatusCode.OK);
+        await ExpectStatusAsync(A2, HttpMethod.Put, $"/api/Users/{userId}/roles", HttpStatusCode.NoContent,
+            new AssignUserRolesRequestModel { RoleIds = [RoleGrantSeed.UmRoleIds[RoleGrantSeed.OrdinaryRole]] });
+        await ExpectStatusAsync(A2, HttpMethod.Get, "/api/Roles/metadata/v1", HttpStatusCode.OK);
+
+        var role = await ExpectStatusAsync(A2, HttpMethod.Post, "/api/Roles", HttpStatusCode.Created, new CreateRoleRequestModel { Name = "B30A2NEW" });
+        var roleId = ParseJson(role, A2, HttpMethod.Post, "/api/Roles").GetProperty("id").GetInt32();
+        await ExpectStatusAsync(A2, HttpMethod.Put, $"/api/Roles/{roleId}", HttpStatusCode.OK, new UpdateRoleRequestModel { Name = "B30A2RENAMED" });
+        await ExpectStatusAsync(A2, HttpMethod.Delete, $"/api/Roles/{roleId}", HttpStatusCode.NoContent);
+
+        Assert.That(await LoginRoleKeysAsync(userId), Is.EqualTo(new[] { RoleGrantSeed.OrdinaryRole }));
+    }
+
     [Test]
     public async Task AC28_InternalUserManagementRoles_RefuseAUserToken()
     {

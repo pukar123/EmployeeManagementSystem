@@ -208,6 +208,100 @@ public class InvitationServiceTests
         Assert.That(db.AccountInvitations.Single().Id, Is.EqualTo(created.Id));
     }
 
+    // B30 AC-13: an account whose admin role is named Administrator (any case) is protected like an Admin account.
+    [TestCase("Admin")]
+    [TestCase("Administrator")]
+    [TestCase("administrator")]
+    [TestCase("ADMINISTRATOR")]
+    public async Task B30_CreateOrSendAsync_RejectsAnAdminAccount_WhateverTheAdminRoleIsCalled(string roleName)
+    {
+        var service = CreateService(out var db);
+        var user = await AddUserWithRoleAsync(db, "b30-invite@example.com", roleName, isActive: true);
+
+        var ex = Assert.ThrowsAsync<ConflictBusinessRuleException>(() => service.CreateOrSendAsync(new CreateInvitationRequestModel
+        {
+            ExternalCorrelationId = "employee:30",
+            RecipientEmail = user.Email,
+        }));
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Is.EqualTo("An administrator account already exists for this email. Invitations cannot modify administrator accounts."));
+            Assert.That(db.AccountInvitations.Count(), Is.Zero);
+        });
+    }
+
+    [TestCase("Admin")]
+    [TestCase("Administrator")]
+    [TestCase("administrator")]
+    public async Task B30_AcceptAsync_RefusesToActivateAnAdminAccount_AndChangesNothing(string roleName)
+    {
+        var service = CreateService(out var db);
+        var user = await AddUserWithRoleAsync(db, "b30-accept@example.com", roleName, isActive: false);
+
+        const string rawToken = "b30-unit-test-invitation-token-value-1234567890";
+        db.AccountInvitations.Add(new AccountInvitation
+        {
+            UserId = user.Id,
+            ExternalCorrelationId = "employee:31",
+            RecipientEmail = user.Email,
+            TokenHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(rawToken))),
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(1),
+            CreatedAtUtc = DateTime.UtcNow,
+        });
+        await db.SaveChangesAsync();
+
+        var ex = Assert.ThrowsAsync<ConflictBusinessRuleException>(() => service.AcceptAsync(new AcceptInvitationRequestModel
+        {
+            Token = rawToken,
+            NewPassword = "B30-Correct-Horse-Battery-42!",
+        }));
+
+        var after = await db.Users.AsNoTracking().SingleAsync(u => u.Id == user.Id);
+        Assert.Multiple(() =>
+        {
+            Assert.That(ex!.Message, Is.EqualTo("Administrator accounts cannot be activated or have passwords set through invitations."));
+            Assert.That(after.IsActive, Is.False);
+            Assert.That(after.PasswordHash, Is.EqualTo("hash"));
+        });
+    }
+
+    [Test]
+    public async Task B30_CreateOrSendAsync_AllowsAnOrdinaryAccount()
+    {
+        var service = CreateService(out var db);
+        var user = await AddUserWithRoleAsync(db, "b30-ordinary@example.com", "Manager", isActive: false);
+
+        var result = await service.CreateOrSendAsync(new CreateInvitationRequestModel
+        {
+            ExternalCorrelationId = "employee:32",
+            RecipientEmail = "b30-ordinary@example.com",
+            LinkExistingInactiveUserId = user.Id,
+        });
+
+        Assert.That(result.Id, Is.GreaterThan(0));
+    }
+
+    private static async Task<User> AddUserWithRoleAsync(UserManagementDbContext db, string email, string roleName, bool isActive)
+    {
+        var role = new Role { Name = roleName, NormalizedName = roleName.ToUpperInvariant(), IsSystem = false };
+        db.Roles.Add(role);
+        var user = new User
+        {
+            Email = email,
+            NormalizedEmail = email.ToUpperInvariant(),
+            UserName = "B30",
+            PasswordHash = "hash",
+            IsActive = isActive,
+            CreatedAtUtc = DateTime.UtcNow,
+        };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+        db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+        await db.SaveChangesAsync();
+        return user;
+    }
+
     private static InvitationService CreateService(out UserManagementDbContext db)
     {
         var email = new Mock<IEmailSender>();

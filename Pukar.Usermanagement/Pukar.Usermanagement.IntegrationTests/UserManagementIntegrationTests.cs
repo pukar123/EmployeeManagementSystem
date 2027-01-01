@@ -350,6 +350,95 @@ public sealed class UserManagementIntegrationTests
         Assert.That(known[2].RetryAfter, Is.Not.Null);
     }
 
+    // B30 AC-24: the standalone host registers the same UM admin policies as EMS.API, so an Administrator (any case)
+    // uses the users and roles screens exactly as an Admin does.
+    [TestCase("Admin")]
+    [TestCase("Administrator")]
+    [TestCase("administrator")]
+    [TestCase("ADMINISTRATOR")]
+    public async Task B30_UM_01_AdminAndAdministrator_GetTheUsersAndRolesScreens(string roleName)
+    {
+        var accessToken = await SignInWithRoleAsync("b30-um-admin@example.com", roleName);
+
+        var users = await GetStatusAsync("/api/Users", accessToken);
+        var metadata = await GetStatusAsync("/api/Roles/metadata/v1", accessToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(users, Is.EqualTo(HttpStatusCode.OK));
+            Assert.That(metadata, Is.EqualTo(HttpStatusCode.OK));
+        });
+    }
+
+    [TestCase("Manager")]
+    [TestCase("SuperAdmin")]
+    [TestCase("Admins")]
+    public async Task B30_UM_02_OtherRoles_Get403(string roleName)
+    {
+        var accessToken = await SignInWithRoleAsync("b30-um-other@example.com", roleName);
+
+        var users = await GetStatusAsync("/api/Users", accessToken);
+        var metadata = await GetStatusAsync("/api/Roles/metadata/v1", accessToken);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(users, Is.EqualTo(HttpStatusCode.Forbidden));
+            Assert.That(metadata, Is.EqualTo(HttpStatusCode.Forbidden));
+        });
+    }
+
+    [Test]
+    public async Task B30_UM_03_AServiceToken_NeverPassesTheAdminPolicies()
+    {
+        var serviceToken = (await GetServiceTokenAsync()).AccessToken;
+
+        var users = await GetStatusAsync("/api/Users", serviceToken);
+        var metadata = await GetStatusAsync("/api/Roles/metadata/v1", serviceToken);
+        var anonymous = await GetStatusAsync("/api/Users", accessToken: null);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(users, Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden));
+            Assert.That(metadata, Is.AnyOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden));
+            Assert.That(anonymous, Is.EqualTo(HttpStatusCode.Unauthorized));
+        });
+    }
+
+    /// <summary>Creates an active user holding one role (the seeded Admin role, or a new role of that name) and signs in.</summary>
+    private async Task<string> SignInWithRoleAsync(string email, string roleName)
+    {
+        const string password = "Password123!";
+        await RegisterUserAsync(email, password, "b30");
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<UserManagementDbContext>();
+            var normalized = roleName.Trim().ToUpperInvariant();
+            var role = db.Roles.SingleOrDefault(r => r.NormalizedName == normalized);
+            if (role is null)
+            {
+                role = new Role { Name = roleName, NormalizedName = normalized, IsSystem = false };
+                db.Roles.Add(role);
+                await db.SaveChangesAsync();
+            }
+
+            var user = db.Users.Single(u => u.Email == email);
+            db.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = role.Id });
+            await db.SaveChangesAsync();
+        }
+
+        return (await LoginAsync(email, password)).AccessToken;
+    }
+
+    private async Task<HttpStatusCode> GetStatusAsync(string path, string? accessToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, path);
+        if (accessToken is not null)
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        using var response = await _client.SendAsync(request);
+        return response.StatusCode;
+    }
+
     /// <summary>
     /// Replaces this test's host with one that has extra settings (one host at a time, so the static
     /// Serilog logger is never set up by two hosts at once). TearDown disposes the replacement.

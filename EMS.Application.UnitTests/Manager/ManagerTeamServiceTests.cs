@@ -220,6 +220,40 @@ public class ManagerTeamServiceTests
         Assert.That(result.Summary.ActiveEmployeeCount, Is.EqualTo(1));
     }
 
+    // B30 AC-11 and AC-12: the dashboard offers the manager picker to every admin name, and to nobody else.
+    [TestCase("ADMIN", true)]
+    [TestCase("ADMINISTRATOR", true)]
+    [TestCase("administrator", true)]
+    [TestCase("MANAGER", false)]
+    [TestCase("SUPERADMIN", false)]
+    public async Task B30_AllowsManagerSelection_FollowsTheSharedAdminRule(string roleKey, bool expected)
+    {
+        var employeeRepo = new InMemoryRepositoryMock<Employee>(e => e.Id, (e, id) => e.Id = id);
+        employeeRepo.Seed(new Employee
+        {
+            Id = 5,
+            OrganizationId = 1,
+            EmployeeNumber = "EMP005",
+            FirstName = "Team",
+            LastName = "Lead",
+            IsArchived = false,
+        });
+
+        var access = new Mock<IManagerTeamAccessService>();
+        access.Setup(x => x.ResolveEffectiveManagerIdAsync(1, null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(5);
+
+        var directory = new Mock<IEmployeeDirectoryService>();
+        directory.Setup(x => x.QueryAsync(It.IsAny<EmployeeDirectoryQueryModel>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PagedEmployeeDirectoryResponseModel { Items = [], TotalCount = 0, Page = 1, PageSize = 25 });
+
+        var sut = CreateService(access.Object, directory.Object, employeeRepo.CreateMock().Object, roleKeys: [roleKey]);
+
+        var result = await sut.GetDashboardAsync(new ManagerTeamQueryModel { OrganizationId = 1 }, CancellationToken.None);
+
+        Assert.That(result.AllowsManagerSelection, Is.EqualTo(expected));
+    }
+
     private static ManagerTeamService CreateService(
         IManagerTeamAccessService access,
         IEmployeeDirectoryService directory,
@@ -227,10 +261,11 @@ public class ManagerTeamServiceTests
         IBaseRepository<LeaveRequest>? leaveRequests = null,
         IBaseRepository<TaskItem>? tasks = null,
         IBaseRepository<AttendanceRecord>? attendance = null,
-        IBaseRepository<EmployeeScheduledChange>? scheduledChanges = null)
+        IBaseRepository<EmployeeScheduledChange>? scheduledChanges = null,
+        IReadOnlyList<string>? roleKeys = null)
     {
         var identity = new Mock<IIdentityContext>();
-        identity.Setup(x => x.GetCurrent()).Returns(new UserIdentitySnapshot { RoleKeys = ["MANAGER"] });
+        identity.Setup(x => x.GetCurrent()).Returns(new UserIdentitySnapshot { RoleKeys = roleKeys?.ToList() ?? ["MANAGER"] });
 
         leaveRequests ??= new InMemoryRepositoryMock<LeaveRequest>(r => r.Id, (r, id) => r.Id = id).CreateMock().Object;
         tasks ??= new InMemoryRepositoryMock<TaskItem>(t => t.Id, (t, id) => t.Id = id).CreateMock().Object;

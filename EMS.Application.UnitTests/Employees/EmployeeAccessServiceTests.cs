@@ -79,6 +79,41 @@ public class EmployeeAccessServiceTests
         Assert.That(ex!.Message, Is.EqualTo(EmployeeAccessMessages.Denied));
     }
 
+    // B30 AC-11 and AC-12: every admin name gets the admin bypass and isAdmin; an HR user with capabilities does not.
+    [TestCase("ADMIN")]
+    [TestCase("ADMINISTRATOR")]
+    [TestCase("administrator")]
+    public async Task B30_GetMyCapabilitiesAsync_EveryAdminName_GetsAllFourAndIsAdmin(string roleKey)
+    {
+        var (sut, _, _) = CreateSut(roleKeys: [roleKey]);
+
+        var caps = await sut.GetMyCapabilitiesAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(caps.View, Is.True);
+            Assert.That(caps.Manage, Is.True);
+            Assert.That(caps.Access, Is.True);
+            Assert.That(caps.Export, Is.True);
+            Assert.That(caps.IsAdmin, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task B30_GetMyCapabilitiesAsync_HrWithCapabilities_IsNotAdmin()
+    {
+        var (sut, _, _) = CreateSut(roleKeys: ["HR"], viewGranted: true, manageGranted: true);
+
+        var caps = await sut.GetMyCapabilitiesAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(caps.View, Is.True);
+            Assert.That(caps.Manage, Is.True);
+            Assert.That(caps.IsAdmin, Is.False);
+        });
+    }
+
     private static (EmployeeAccessService Sut, Mock<IManagerTeamAccessService> ManagerTeamAccess, Mock<ILinkedEmployeeService> Linked) CreateSut(
         IReadOnlyList<string> roleKeys,
         bool viewGranted = false,

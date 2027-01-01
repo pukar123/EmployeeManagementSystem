@@ -8,7 +8,7 @@ The backfill is an admin step, not part of the migration, so the doubled balance
 
 ## Endpoints (full admins only)
 
-Both need the `AdminAccess` policy (role Admin). A leave admin who is not an Admin gets 403: until B33, leave admins are not limited to their organisation, and these endpoints list employees and amounts across organisations.
+Both need the `AdminAccess` policy (a full admin: role Admin or Administrator, B30). A leave admin who is not an Admin gets 403: until B33, leave admins are not limited to their organisation, and these endpoints list employees and amounts across organisations.
 
 - `POST /api/LeaveLedger/backfill` with body `{ "organizationId": null, "dryRun": true, "acceptFlaggedBalanceIds": [] }`. `dryRun` defaults to `true` (nothing is written). `organizationId` limits it to one organisation; leave it out for all.
 - `GET /api/LeaveLedger/consistency?organizationId=` (the parameter is optional). Read only.
