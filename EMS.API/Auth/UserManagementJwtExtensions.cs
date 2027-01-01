@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using EMS.API.Bootstrap;
 using Microsoft.IdentityModel.Tokens;
+using Pukar.Usermanagement.API.Authorization;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Contracts.ServiceAuth;
 
@@ -18,12 +19,20 @@ namespace EMS.API.Auth;
 /// </summary>
 public static class UserManagementJwtExtensions
 {
-    private static readonly string[] AdminPolicyNames =
+    /// <summary>
+    /// The EMS policies that mean "is an admin" (<see cref="AdminClaimCheck"/>, the one shared rule). B30 adds the
+    /// shift, task and onboarding template policies that replace <c>[Authorize(Roles = Admin)]</c>. The User Management
+    /// admin policies are registered by <c>AddUserManagementAdminPolicies</c>, the same call the standalone UM host makes.
+    /// </summary>
+    internal static readonly IReadOnlyList<string> AdminPolicyNames =
     [
         AuthorizationPolicyNames.AdminAccess,
         AuthorizationPolicyNames.RoleAdmin,
         AuthorizationPolicyNames.OrganizationAdmin,
         AuthorizationPolicyNames.MenuAdmin,
+        AuthorizationPolicyNames.ShiftAdmin,
+        AuthorizationPolicyNames.TaskAdmin,
+        AuthorizationPolicyNames.OnboardingAdmin,
     ];
 
     public static IServiceCollection AddUserManagementJwtAuthentication(
@@ -81,8 +90,17 @@ public static class UserManagementJwtExtensions
             // These admin policies use the same admin test. The separate names are seams for finer roles later.
             // LeaveAdmin, AttendanceAdmin and DocumentAdmin are not in this list: since B06, B07 and B09 they mean
             // "admin or leave.admin menu", "admin or attendance.admin menu" and "admin or documents.admin menu" (see below).
+            // B30: an authenticated user on the user JWT scheme (a service token has scopes, not roles, and never passes).
             foreach (var policyName in AdminPolicyNames)
-                auth.AddPolicy(policyName, policy => policy.RequireAssertion(context => AdminClaimCheck.IsAdmin(context.User)));
+            {
+                auth.AddPolicy(policyName, policy => policy
+                    .AddAuthenticationSchemes(JwtBearerDefaults.AuthenticationScheme)
+                    .RequireAuthenticatedUser()
+                    .RequireAssertion(context => AdminClaimCheck.IsAdmin(context.User)));
+            }
+
+            // B30: the User Management users and roles screens (UmUserAdmin, UmRoleAdmin), same rule.
+            auth.AddUserManagementAdminPolicies();
 
             // LeaveAdmin follows the Application layer's single leave admin check (ILeaveAdminAccessService).
             auth.AddPolicy(AuthorizationPolicyNames.LeaveAdmin, policy => policy

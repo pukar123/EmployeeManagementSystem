@@ -1,13 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using EMS.Application.Services.Authorization;
+using Pukar.Shared.Authorization;
 
 namespace EMS.API.Services;
 
 public sealed class HttpContextIdentityContext : IIdentityContext
 {
-    private const string RolesClaimType = "roles";
-
     private readonly IHttpContextAccessor _httpContextAccessor;
 
     public HttpContextIdentityContext(IHttpContextAccessor httpContextAccessor)
@@ -26,13 +25,8 @@ public sealed class HttpContextIdentityContext : IIdentityContext
 
         int? userId = int.TryParse(sub, out var parsed) ? parsed : null;
 
-        var roleKeys = user.Claims
-            .Where(static c => c.Type == RolesClaimType || c.Type == ClaimTypes.Role)
-            .Select(static c => c.Value)
-            .Where(static role => !string.IsNullOrWhiteSpace(role))
-            .Select(static role => role.Trim().ToUpperInvariant())
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        // B30: the one helper that reads role claims (both claim types, trimmed, upper case, no duplicates).
+        var roleKeys = AdminRoles.RoleKeysFrom(user);
 
         return new UserIdentitySnapshot
         {
