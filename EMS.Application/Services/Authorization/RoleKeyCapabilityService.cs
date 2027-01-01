@@ -4,12 +4,15 @@ using EMS.Domain.DbModels;
 using EMS.Domain.Repositories.Interface;
 using Microsoft.EntityFrameworkCore;
 using Pukar.Shared;
+using Pukar.Shared.Authorization;
 
 namespace EMS.Application.Services.Authorization;
 
 public sealed class RoleKeyCapabilityService : IRoleKeyCapabilityService
 {
-    private const string AdminRoleKey = "ADMIN";
+    // The seeded ADMIN rows cannot be emptied (data protection, not an "is the caller an admin" check). B30: the key
+    // comes from the shared rule; extending this guard to ADMINISTRATOR belongs to B49.
+    private const string AdminRoleKey = AdminRoles.SystemAdminRoleKey;
 
     private readonly IBaseRepository<RoleKeyCapability> _roleKeyCapabilities;
 

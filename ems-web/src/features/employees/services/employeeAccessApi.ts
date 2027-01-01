@@ -10,6 +10,8 @@ export type EmployeeAccessCapabilities = {
   manage: boolean;
   access: boolean;
   export: boolean;
+  /** B30: the caller is a full admin by the server's one admin rule (ADMIN or ADMINISTRATOR, any case). */
+  isAdmin: boolean;
 };
 
 export const EMPLOYEE_CAPABILITY_KEYS = [

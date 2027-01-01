@@ -16,6 +16,7 @@ import { ManagerTeamFilters } from "./ManagerTeamFilters";
 import { ManagerTeamQuickLinks, ManagerTeamSummaryCards } from "./ManagerTeamSummaryCards";
 import { ManagerTeamTable } from "./ManagerTeamTable";
 import { useManagerTeamController } from "../hooks";
+import { startsInAdminMode } from "../utils/adminMode";
 
 const selectClass =
   "w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20";
@@ -25,9 +26,8 @@ export function ManagerTeamSection() {
   const { capabilities, isLoading: capabilitiesLoading } = useEmployeeCapabilities();
   const { data: departments = [] } = useDepartments();
 
-  const isLikelyAdmin = Boolean(
-    capabilities?.view && capabilities?.manage && capabilities?.access && capabilities?.export,
-  );
+  // B30: admin mode follows the server's admin rule (isAdmin), not the four employees.* capabilities.
+  const isAdmin = startsInAdminMode(capabilities);
 
   const {
     query,
@@ -42,9 +42,9 @@ export function ManagerTeamSection() {
 
   useEffect(() => {
     if (!capabilitiesLoading) {
-      setAdminMode(isLikelyAdmin);
+      setAdminMode(isAdmin);
     }
-  }, [capabilitiesLoading, isLikelyAdmin, setAdminMode]);
+  }, [capabilitiesLoading, isAdmin, setAdminMode]);
 
   const managerPickerQuery = useMemo(
     () =>

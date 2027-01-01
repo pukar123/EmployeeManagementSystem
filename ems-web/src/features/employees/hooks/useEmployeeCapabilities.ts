@@ -11,6 +11,7 @@ const defaultCapabilities: EmployeeAccessCapabilities = {
   manage: false,
   access: false,
   export: false,
+  isAdmin: false,
 };
 
 export function useEmployeeCapabilities() {

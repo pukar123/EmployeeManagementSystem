@@ -451,12 +451,13 @@ Acceptance:
 - Integration tests cover both.
 
 ## B30 — One definition of "admin" across EMS
-Status: Todo
+Status: Done
 Risk: High
 Areas: backend
 Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: EMS decides "is this user an admin" in three ways: the new named policies, `[Authorize(Roles = Admin)]` attributes (case-sensitive) and a service-level ADMIN/ADMINISTRATOR list. A user with the "Administrator" role passes some checks and fails others. Make every check use the one shared admin rule and switch the remaining attributes to named policies.
+Done-note: 2027-01-02 feature/b30-one-admin-definition (rule in Pukar.Shared/Authorization/AdminRoles.cs; ADMINISTRATOR is a full admin everywhere)
 Acceptance:
 - (Reviewer 2026-12-31, B28) Build on AdminLevelAccess (EMS.Application/Services/Authorization), the single admin-level definition B28 introduced; the architecture test should catch more than the three literal role names.
 - (Reviewer 2026-12-24, B20) The compliance page and manual-changes list use the single admin definition.
@@ -662,6 +663,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer and Tester 2027-01-02, B30) Admin rule tidy-ups: two architecture-test gaps (one-line lists in AT-7 and the other noted), one policy-wiring inconsistency, public role lists, role changes only applying at next sign-in (document or refresh), parity matrix rows for the two missing LeaveAdmin examples and a service-token persona.
 - (Reviewer 2027-01-01, B29) The two Low notes in the B29 review.
 - (Reviewer and Tester 2026-12-31, B28) Role-guard tidy-ups: R3–R5 return 503 when User Management is unavailable; a cancelled scheduled change says plainly when it was refused because the scheduler is no longer an admin; correct requirement AC-24 wording (messages no longer name roles).
 - (Reviewer 2026-12-30, B26) Test harness tidy-ups: a failed leave upload in LeaveAccessTests says which request it was for again (LeaveAccessTests.cs:327), and the other small notes in the B26 review.
@@ -714,6 +716,8 @@ Depends-on: B28
 Sources: Reviewer and Tester 2026-12-31 (B28 review)
 Goal: A non-admin with `employees.manage` can terminate or archive an admin, which removes all of that person's User Management roles, so every admin could be removed. An admin can also remove the last admin, including themselves, and lock everyone out. Only admins may terminate, archive or deactivate someone who holds an admin-level role, and the last active admin can never be removed or demoted. Also cover changing an admin's sign-in email (account takeover), noted in the B28 requirements.
 Acceptance:
+- (Reviewer 2027-01-02, B30) Renaming or deleting a role is refused (or needs explicit confirmation and is audited) when it would make holders admin-level or remove admin-level access from them — today renaming a widely held role to "Administrator" makes every holder a full admin, bypassing the B28 grant guard.
+- (Reviewer 2027-01-02, B30) An admin setting another admin's password (including the seeded admin) is audited, signs the target out everywhere and, if B49 adds a second-approver rule, needs it; since B30 this applies to Administrator-role users too.
 - A non-admin gets 403 when terminating, archiving or deactivating an employee with an admin-level role; nothing changes and the refusal is audited.
 - Removing, demoting, archiving or terminating the last active admin is refused with a clear message, for admins too.
 - Only admins can change an admin's sign-in email.

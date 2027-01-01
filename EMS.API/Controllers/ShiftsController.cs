@@ -1,14 +1,14 @@
+using EMS.API.Auth;
 using EMS.Application.DTOs.Shift;
 using EMS.Application.Services.Shifts;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Pukar.Shared;
-using Pukar.Usermanagement.Contracts.Roles;
 
 namespace EMS.API.Controllers;
 
 [ApiController]
-[Authorize(Roles = WellKnownRoles.Admin)]
+[Authorize(Policy = AuthorizationPolicyNames.ShiftAdmin)]
 [Route("api/[controller]")]
 public sealed class ShiftsController : ControllerBase
 {

@@ -12,11 +12,6 @@ namespace EMS.Application.Services.Manager;
 
 public sealed class ManagerTeamService : IManagerTeamService
 {
-    private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)
-    {
-        "ADMIN",
-        "ADMINISTRATOR",
-    };
 
     private readonly IManagerTeamAccessService _access;
     private readonly IEmployeeDirectoryService _directoryService;
@@ -350,11 +345,9 @@ public sealed class ManagerTeamService : IManagerTeamService
         };
     }
 
+    // B30: the one shared admin rule (ADMIN or ADMINISTRATOR, any case).
     private bool IsAdmin()
-    {
-        var actor = _identityContext.GetCurrent();
-        return actor.RoleKeys.Any(role => AdminRoleKeys.Contains(role));
-    }
+        => AdminLevelAccess.IsAdmin(_identityContext.GetCurrent().RoleKeys);
 
     private sealed class MemberExtras
     {

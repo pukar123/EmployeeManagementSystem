@@ -10,13 +10,6 @@ public sealed class DocumentAdminAccessService : IDocumentAdminAccessService
     /// <summary>Document admin menu key (matches the RBAC seed).</summary>
     private const string DocumentAdminMenuKey = AdminLevelAccess.DocumentAdminMenuKey;
 
-    // The admin test for documents lives here only. B30 will swap it for the single shared admin rule.
-    private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)
-    {
-        "ADMIN",
-        "ADMINISTRATOR",
-    };
-
     private readonly IIdentityContext _identityContext;
     private readonly IPermissionEvaluator _permissionEvaluator;
     private readonly IBaseRepository<Menu> _menuRepository;
@@ -60,6 +53,7 @@ public sealed class DocumentAdminAccessService : IDocumentAdminAccessService
         return await _permissionEvaluator.IsMenuAllowedAsync(roleKeys, menuId, cancellationToken);
     }
 
+    // B30: the one shared admin rule (ADMIN or ADMINISTRATOR, any case).
     private static bool IsAdmin(IEnumerable<string> roleKeys)
-        => roleKeys.Any(role => AdminRoleKeys.Contains(role));
+        => AdminLevelAccess.IsAdmin(roleKeys);
 }

@@ -1,3 +1,5 @@
+using Pukar.Shared.Authorization;
+
 namespace EMS.Application.Services.Authorization;
 
 /// <summary>
@@ -9,8 +11,10 @@ namespace EMS.Application.Services.Authorization;
 /// added to <see cref="AdminLevelMenuKeys"/> or <see cref="AdminLevelCapabilityKeys"/>, or a non-admin could hand it out.
 /// </para>
 /// <para>
-/// B30 builds on this: the API admin policies, the User Management admin checks and the access services will use
-/// <see cref="AdminRoleKeys"/>, so ADMIN and ADMINISTRATOR give the same answer everywhere.
+/// B30: the admin rule itself (the admin role keys, how a key is normalised, and reading role claims) now lives in
+/// <see cref="AdminRoles"/> (Pukar.Shared), so EMS and User Management share it. This class stays the EMS entry point:
+/// <see cref="AdminRoleKeys"/>, <see cref="NormalizeRoleKey"/>, <see cref="IsAdminRoleKey"/> and <see cref="IsAdmin"/>
+/// forward to it and never keep a copy.
 /// </para>
 /// </summary>
 public static class AdminLevelAccess
@@ -25,11 +29,7 @@ public static class AdminLevelAccess
     public const string DocumentAdminMenuKey = "documents.admin";
 
     /// <summary>Role keys that are full admins by name, even with no menus (normalised: trimmed, upper case).</summary>
-    public static readonly IReadOnlySet<string> AdminRoleKeys = new HashSet<string>(StringComparer.Ordinal)
-    {
-        "ADMIN",
-        "ADMINISTRATOR",
-    };
+    public static IReadOnlySet<string> AdminRoleKeys => AdminRoles.AdminRoleKeys;
 
     /// <summary>
     /// Menus that grant power on their own. Their child menus (for example <c>leave.admin.settings</c>) only show
@@ -50,16 +50,16 @@ public static class AdminLevelAccess
 
     /// <summary>Trims and upper-cases a role key; blank becomes an empty string.</summary>
     public static string NormalizeRoleKey(string? roleKey)
-        => string.IsNullOrWhiteSpace(roleKey) ? string.Empty : roleKey.Trim().ToUpperInvariant();
+        => AdminRoles.NormalizeRoleKey(roleKey);
 
     /// <summary>True when the role key is ADMIN or ADMINISTRATOR, in any case and with any spaces around it.</summary>
     public static bool IsAdminRoleKey(string? roleKey)
-        => AdminRoleKeys.Contains(NormalizeRoleKey(roleKey));
+        => AdminRoles.IsAdminRoleKey(roleKey);
 
     /// <summary>
     /// True when the caller is an admin: one of their role keys is an admin role key. A leave, attendance or
     /// document admin is not an admin for this purpose.
     /// </summary>
     public static bool IsAdmin(IEnumerable<string> roleKeys)
-        => roleKeys.Any(IsAdminRoleKey);
+        => AdminRoles.IsAdmin(roleKeys);
 }

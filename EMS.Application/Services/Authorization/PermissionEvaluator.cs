@@ -8,12 +8,13 @@ namespace EMS.Application.Services.Authorization;
 
 public sealed class PermissionEvaluator : IPermissionEvaluator
 {
-    private static readonly IReadOnlyDictionary<string, string[]> RoleKeyAliases = new Dictionary<string, string[]>(
-        StringComparer.Ordinal)
-    {
-        ["ADMIN"] = ["ADMINISTRATOR"],
-        ["ADMINISTRATOR"] = ["ADMIN"],
-    };
+    // B30: each admin role key also counts as every other admin role key, so ADMIN and ADMINISTRATOR share their
+    // menu and capability rows. Built from the one shared admin rule, not written out here.
+    private static readonly IReadOnlyDictionary<string, string[]> RoleKeyAliases = AdminLevelAccess.AdminRoleKeys
+        .ToDictionary(
+            key => key,
+            key => AdminLevelAccess.AdminRoleKeys.Where(other => !string.Equals(other, key, StringComparison.Ordinal)).ToArray(),
+            StringComparer.Ordinal);
 
     private readonly IBaseRepository<RoleKeyPermission> _roleKeyPermissions;
     private readonly IBaseRepository<RoleKeyCapability> _roleKeyCapabilities;

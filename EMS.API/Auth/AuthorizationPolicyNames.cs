@@ -4,7 +4,7 @@ namespace EMS.API.Auth;
 /// Names of the authorisation policies registered in <see cref="UserManagementJwtExtensions"/>.
 /// Controllers use these constants with <c>[Authorize(Policy = ...)]</c> instead of string literals.
 /// Each admin-area policy is its own name so that a finer role can be given one area later
-/// without touching the controllers. All of them mean "is an admin" except <see cref="LeaveAdmin"/>,
+/// without touching the controllers. All of them mean "is an admin" (the one shared rule, B30) except <see cref="LeaveAdmin"/>,
 /// which since B06 means "is a leave admin", <see cref="AttendanceAdmin"/>, which since B07 means
 /// "is an attendance admin", and <see cref="DocumentAdmin"/>, which since B09 means "is a document admin".
 /// </summary>
@@ -21,6 +21,15 @@ public static class AuthorizationPolicyNames
 
     /// <summary>Creating, changing and deleting menus.</summary>
     public const string MenuAdmin = "MenuAdmin";
+
+    /// <summary>B30: every shift endpoint (list, read, create, change, delete). Was <c>[Authorize(Roles = Admin)]</c>.</summary>
+    public const string ShiftAdmin = "ShiftAdmin";
+
+    /// <summary>B30: creating, changing and deleting tasks. Was <c>[Authorize(Roles = Admin)]</c>.</summary>
+    public const string TaskAdmin = "TaskAdmin";
+
+    /// <summary>B30: creating, changing and deleting onboarding checklist templates. Was <c>[Authorize(Roles = Admin)]</c>.</summary>
+    public const string OnboardingAdmin = "OnboardingAdmin";
 
     /// <summary>
     /// Leave types, leave policy rules, accrual and year-reset runs, bulk leave import and the leave admin summary.

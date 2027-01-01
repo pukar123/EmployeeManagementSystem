@@ -1,3 +1,4 @@
+using EMS.API.Auth;
 using EMS.Application.DTOs.Authorization;
 using EMS.Application.Services.Authorization;
 using Microsoft.AspNetCore.Authorization;
@@ -20,7 +21,7 @@ public sealed class RoleKeyCapabilitiesController : ControllerBase
     }
 
     [HttpGet("{roleKey}")]
-    [Authorize(Policy = "AdminAccess")]
+    [Authorize(Policy = AuthorizationPolicyNames.AdminAccess)]
     [ProducesResponseType(typeof(RoleCapabilityAccessResponseModel), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RoleCapabilityAccessResponseModel>> GetByRoleKey(string roleKey, CancellationToken cancellationToken)
@@ -37,7 +38,7 @@ public sealed class RoleKeyCapabilitiesController : ControllerBase
     }
 
     [HttpPut("{roleKey}")]
-    [Authorize(Policy = "AdminAccess")]
+    [Authorize(Policy = AuthorizationPolicyNames.AdminAccess)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> SetForRoleKey(

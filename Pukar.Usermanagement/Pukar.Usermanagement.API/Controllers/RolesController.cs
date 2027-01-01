@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Pukar.Usermanagement.Contracts.Auth;
 using Pukar.Usermanagement.Contracts.Roles;
 using Pukar.Usermanagement.Application.Services.Roles;
 using Pukar.Shared;
@@ -28,7 +29,7 @@ public sealed class RolesController : ControllerBase
     }
 
     [HttpGet("metadata/v1")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = UserManagementPolicyNames.RoleAdmin)]
     [ProducesResponseType(typeof(IReadOnlyList<RoleMetadataV1ResponseModel>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<RoleMetadataV1ResponseModel>>> GetMetadataV1(CancellationToken cancellationToken)
     {
@@ -46,7 +47,7 @@ public sealed class RolesController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = UserManagementPolicyNames.RoleAdmin)]
     [ProducesResponseType(typeof(RoleResponseModel), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<RoleResponseModel>> Create(
@@ -65,7 +66,7 @@ public sealed class RolesController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = UserManagementPolicyNames.RoleAdmin)]
     [ProducesResponseType(typeof(RoleResponseModel), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -86,7 +87,7 @@ public sealed class RolesController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = UserManagementPolicyNames.RoleAdmin)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]

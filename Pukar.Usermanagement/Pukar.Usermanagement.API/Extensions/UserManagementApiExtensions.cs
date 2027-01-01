@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using Pukar.Usermanagement.API.Authorization;
 using Pukar.Usermanagement.API.Controllers;
 using Pukar.Usermanagement.Application.Options;
 using Pukar.Usermanagement.Application.Services.Jwt;
@@ -46,6 +47,9 @@ public static class UserManagementApiExtensions
 
         services.AddAuthorization(options =>
         {
+            // B30: the UM admin policies (users and roles screens), the same ones EMS.API registers.
+            options.AddUserManagementAdminPolicies();
+
             options.AddPolicy(ServiceScopes.UsersRead, p => RequireScope(p, ServiceScopes.UsersRead));
             options.AddPolicy(ServiceScopes.UsersManage, p => RequireScope(p, ServiceScopes.UsersManage));
             options.AddPolicy(ServiceScopes.RolesRead, p => RequireScope(p, ServiceScopes.RolesRead));

@@ -8,11 +8,6 @@ namespace EMS.Application.Services.Employees;
 
 public sealed class EmployeeAccessService : IEmployeeAccessService
 {
-    private static readonly HashSet<string> AdminRoleKeys = new(StringComparer.Ordinal)
-    {
-        "ADMIN",
-        "ADMINISTRATOR",
-    };
 
     private readonly IIdentityContext _identityContext;
     private readonly IPermissionEvaluator _permissionEvaluator;
@@ -71,6 +66,7 @@ public sealed class EmployeeAccessService : IEmployeeAccessService
             Manage = await CanManageEmployeesAsync(cancellationToken),
             Access = await CanAccessEmployeesAsync(cancellationToken),
             Export = await CanExportEmployeesAsync(cancellationToken),
+            IsAdmin = IsAdmin(),
         };
     }
 
@@ -132,11 +128,9 @@ public sealed class EmployeeAccessService : IEmployeeAccessService
         return await HasCapabilityAsync(EmployeeCapabilities.Export, cancellationToken);
     }
 
+    // B30: the one shared admin rule (ADMIN or ADMINISTRATOR, any case).
     private bool IsAdmin()
-    {
-        var actor = _identityContext.GetCurrent();
-        return actor.RoleKeys.Any(role => AdminRoleKeys.Contains(role));
-    }
+        => AdminLevelAccess.IsAdmin(_identityContext.GetCurrent().RoleKeys);
 
     private async Task<bool> HasCapabilityAsync(string capabilityKey, CancellationToken cancellationToken)
     {

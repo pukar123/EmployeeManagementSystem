@@ -1,3 +1,4 @@
+using EMS.API.Auth;
 using EMS.Application.Services.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
@@ -7,7 +8,7 @@ namespace EMS.API.Controllers;
 
 [ApiController]
 [Route("api/[controller]")]
-[Authorize(Policy = "AdminAccess")]
+[Authorize(Policy = AuthorizationPolicyNames.AdminAccess)]
 public sealed class AuthorizationTelemetryController : ControllerBase
 {
     private readonly IAuthorizationTelemetryReporter _reporter;

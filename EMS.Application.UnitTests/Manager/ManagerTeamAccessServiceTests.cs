@@ -142,6 +142,36 @@ public class ManagerTeamAccessServiceTests
         Assert.That(result, Is.False);
     }
 
+    // B30 AC-11 and AC-12: every admin name may open any manager's team and always sees the dashboard.
+    [TestCase("ADMIN")]
+    [TestCase("ADMINISTRATOR")]
+    [TestCase("administrator")]
+    public async Task B30_EveryAdminName_OpensAnyManagersTeam(string roleKey)
+    {
+        var employees = new List<Employee>
+        {
+            new() { Id = 5, OrganizationId = 1, FirstName = "M", LastName = "Boss", EmployeeNumber = "EMP005", IsArchived = false },
+        };
+        var sut = CreateSut(roleKeys: [roleKey], employees: employees, menuId: 99, linkedEmployee: null, menuAllowed: false);
+
+        var managerId = await sut.ResolveEffectiveManagerIdAsync(1, 5, CancellationToken.None);
+        var canView = await sut.CanViewTeamDashboardAsync(CancellationToken.None);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(managerId, Is.EqualTo(5));
+            Assert.That(canView, Is.True);
+        });
+    }
+
+    [Test]
+    public async Task B30_ANonAdminWithoutTheTeamMenu_CannotViewTheDashboard()
+    {
+        var sut = CreateSut(roleKeys: ["SUPERADMIN"], menuId: 99, linkedEmployee: null, menuAllowed: false);
+
+        Assert.That(await sut.CanViewTeamDashboardAsync(CancellationToken.None), Is.False);
+    }
+
     private static ManagerTeamAccessService CreateSut(
         IReadOnlyList<string>? roleKeys = null,
         IReadOnlyList<Employee>? employees = null,

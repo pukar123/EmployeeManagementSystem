@@ -1,12 +1,12 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
+using EMS.API.Auth;
 using EMS.Application.DTOs.Task;
 using EMS.Application.Services.EmployeePortal;
 using EMS.Application.Services.Tasks;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Pukar.Shared;
-using Pukar.Usermanagement.Contracts.Roles;
 
 namespace EMS.API.Controllers;
 
@@ -88,7 +88,7 @@ public sealed class TasksController : ControllerBase
     }
 
     [HttpPost]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.TaskAdmin)]
     public async Task<ActionResult<TaskResponseModel>> Create(
         [FromBody] CreateTaskRequestModel request,
         CancellationToken cancellationToken)
@@ -105,7 +105,7 @@ public sealed class TasksController : ControllerBase
     }
 
     [HttpPut("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.TaskAdmin)]
     public async Task<ActionResult<TaskResponseModel>> Update(
         int id,
         [FromBody] UpdateTaskRequestModel request,
@@ -147,7 +147,7 @@ public sealed class TasksController : ControllerBase
     }
 
     [HttpDelete("{id:int}")]
-    [Authorize(Roles = WellKnownRoles.Admin)]
+    [Authorize(Policy = AuthorizationPolicyNames.TaskAdmin)]
     public async Task<IActionResult> Delete(int id, CancellationToken cancellationToken)
     {
         var deleted = await _taskService.DeleteAsync(id, cancellationToken);
@@ -161,7 +161,8 @@ public sealed class TasksController : ControllerBase
         return int.TryParse(sub, out var id) ? id : null;
     }
 
-    private bool IsAdmin() => User.IsInRole(WellKnownRoles.Admin);
+    // B30: the one shared admin rule (ADMIN or ADMINISTRATOR, any case), the same test as the admin policies.
+    private bool IsAdmin() => AdminClaimCheck.IsAdmin(User);
 
     private async Task<bool> CanAccessTaskAsync(TaskResponseModel task, CancellationToken cancellationToken)
     {

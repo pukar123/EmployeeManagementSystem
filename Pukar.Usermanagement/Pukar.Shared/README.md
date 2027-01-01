@@ -15,5 +15,6 @@ Single implementation: add behavior here once, reference `Pukar.Shared` from any
 | `BusinessRuleException` | Domain/application rule violations surfaced to API clients |
 | `DuplicateEmailException` | Registration conflict (email already used) |
 | `EmailNormalizer` | Upper-invariant email for lookups |
+| `Authorization.AdminRoles` | B30: the one "is this caller an admin" rule (ADMIN or ADMINISTRATOR, any case) and the one helper that reads role claims (`ClaimTypes.Role` and `roles`). EMS uses it through `AdminLevelAccess` and `AdminClaimCheck`; User Management through its admin policies and `InvitationService` |
 
-Namespace: `Pukar.Shared`.
+Namespace: `Pukar.Shared` (`Pukar.Shared.Authorization` for `AdminRoles`).
