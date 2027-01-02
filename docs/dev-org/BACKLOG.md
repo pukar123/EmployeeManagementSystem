@@ -465,12 +465,13 @@ Acceptance:
 - Tests show ADMIN and ADMINISTRATOR users get the same results everywhere.
 
 ## B31 — Friendly "not allowed" messages and a safe /setup page
-Status: Todo
+Status: Done
 Risk: Low
 Areas: frontend, backend
 Depends-on: B04
 Sources: Reviewer 2026-11-20 (B04 review)
 Goal: When the API refuses an action the web app shows "Request failed with status code 403", and `/setup` sends non-admins to a form that now always fails. Show a plain message ("You don't have permission to do this. Ask an administrator.") for 403 responses, and only show the setup flow to admins.
+Done-note: 2027-01-03 feature/b31-friendly-403-setup
 Acceptance:
 - Any 403 shows the friendly message.
 - Non-admins never see the /setup form.
@@ -663,6 +664,7 @@ Depends-on: B14
 Sources: Reviewer and Tester 2026-12-02 (B14 review)
 Goal: Small follow-ups from B14. A 32-character signing key with little randomness, and the test-only signing keys, are accepted in any environment; refuse the test keys outside tests and warn on low-entropy keys in Production. A refused API under `docker compose up` restarts in a loop (`restart: unless-stopped`); stop after a refusal or document it. The same-origin token refresh fix in ems-web has no test. The weak-admin-password refusal names only the first failed rule; name them all. The user-secrets package sits in EMS.Domain for the design-time factory; move AppDbContextFactory into EMS.API so the domain stays free of host packages.
 Acceptance:
+- (Reviewer 2027-01-03, B31) Website tidy-ups: uploads refresh the sign-in before retrying (today an upload can say "session expired" while the user is still signed in); consider "refresh this page" wording for the 401 message; share the one spinner between the two setup pages.
 - (Reviewer and Tester 2027-01-02, B30) Admin rule tidy-ups: two architecture-test gaps (one-line lists in AT-7 and the other noted), one policy-wiring inconsistency, public role lists, role changes only applying at next sign-in (document or refresh), parity matrix rows for the two missing LeaveAdmin examples and a service-token persona.
 - (Reviewer 2027-01-01, B29) The two Low notes in the B29 review.
 - (Reviewer and Tester 2026-12-31, B28) Role-guard tidy-ups: R3–R5 return 503 when User Management is unavailable; a cancelled scheduled change says plainly when it was refused because the scheduler is no longer an admin; correct requirement AC-24 wording (messages no longer name roles).

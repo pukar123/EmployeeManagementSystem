@@ -8,6 +8,7 @@ vi.mock("@/shared/auth/auth-storage", () => ({
   saveAuthResponse: vi.fn(),
 }));
 
+import { FORBIDDEN_MESSAGE, NOT_FOUND_MESSAGE, SERVER_ERROR_MESSAGE } from "@/shared/api/api-errors";
 import { emsHttpClient } from "@/shared/api/http-client";
 import { downloadApiFile, parseContentDispositionFileName, triggerBlobDownload } from "./download-file";
 
@@ -103,10 +104,36 @@ describe("downloadApiFile", () => {
     );
   });
 
-  it("throws a status message when the error body has no message", async () => {
+  it("throws the not found text when the error body has no message (B31)", async () => {
     respondWith(seen, () => ({ status: 404, data: new Blob([""]) }));
 
-    await expect(downloadApiFile("/api/Documents/9/file", "x.pdf")).rejects.toThrow("Download failed (404)");
+    await expect(downloadApiFile("/api/Documents/9/file", "x.pdf")).rejects.toThrow(NOT_FOUND_MESSAGE);
+  });
+
+  it("throws the general 403 sentence for a 403 with an empty blob (B31)", async () => {
+    respondWith(seen, () => ({ status: 403, data: new Blob([""]) }));
+
+    const error = await downloadApiFile("/api/Documents/9/file", "x.pdf").catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toBe(FORBIDDEN_MESSAGE);
+    expect((error as Error).message).not.toMatch(/^Download failed/);
+  });
+
+  it("keeps a 403 JSON message from the blob (B31)", async () => {
+    respondWith(seen, () => ({
+      status: 403,
+      data: new Blob([JSON.stringify({ message: "You are not allowed to approve or reject this leave request." })]),
+    }));
+
+    await expect(downloadApiFile("/api/LeaveAttachments/9/file", "x.pdf")).rejects.toThrow(
+      "You are not allowed to approve or reject this leave request.",
+    );
+  });
+
+  it("never shows a 500 text body (B31)", async () => {
+    respondWith(seen, () => ({ status: 500, data: new Blob(["System.Exception: boom\n   at Something()"]) }));
+
+    await expect(downloadApiFile("/api/Documents/9/file", "x.pdf")).rejects.toThrow(SERVER_ERROR_MESSAGE);
   });
 });
 

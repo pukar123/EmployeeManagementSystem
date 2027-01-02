@@ -1,26 +1,17 @@
 "use client";
 
-import { getApiAvailabilityKind, getErrorMessage } from "@/shared/api/http-client";
-import type { ApiAvailabilityKind } from "@/shared/api/api-errors";
-
-const TITLES: Record<Exclude<ApiAvailabilityKind, "unknown">, string> = {
-  ems_unavailable: "EMS unavailable",
-  user_management_unavailable: "User Management unavailable",
-  authentication_expired: "Authentication expired",
-  identity_operation_pending: "Identity operation pending",
-  rate_limited: "Too many attempts",
-};
+import { apiAlertTitle } from "@/shared/api/api-alert-title";
+import { getErrorMessage } from "@/shared/api/http-client";
 
 type Props = {
   error: unknown;
   className?: string;
 };
 
-/** Renders a dedicated banner for known dual-API failure modes. */
+/** Renders a dedicated banner for known dual-API failure modes, and "Not allowed" for a 403. */
 export function ApiAvailabilityAlert({ error, className }: Props) {
-  const kind = getApiAvailabilityKind(error);
   const message = getErrorMessage(error);
-  const title = kind === "unknown" ? "Request failed" : TITLES[kind];
+  const title = apiAlertTitle(error);
 
   return (
     <div

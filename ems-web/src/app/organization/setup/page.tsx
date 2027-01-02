@@ -4,11 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
+import { useEmployeeCapabilities } from "@/features/employees/hooks/useEmployeeCapabilities";
 import { OrganizationLogoUpload } from "@/features/organizations/components/OrganizationLogoUpload";
+import { OrganizationPageUnavailable } from "@/features/organizations/components/OrganizationPageUnavailable";
 import { useUpdateOrganization } from "@/features/organizations/hooks";
+import {
+  organizationSettingsPageState,
+  SETTINGS_NOT_AVAILABLE,
+} from "@/features/organizations/utils/setupAccess";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { Button } from "@/shared/components/Button";
+import { Spinner } from "@/shared/components/Spinner";
 
 const inputClass =
   "mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground shadow-sm focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/20 dark:bg-card dark:text-foreground";
@@ -18,7 +25,8 @@ const textareaClass =
 
 export default function OrganizationSetupEditPage() {
   const router = useRouter();
-  const { currentOrganization, needsSetup, organizationId } = useOrganizationContext();
+  const { currentOrganization, needsSetup, organizationId, isLoading: organizationsLoading } = useOrganizationContext();
+  const employeeAccess = useEmployeeCapabilities();
   const updateMut = useUpdateOrganization(organizationId);
 
   const [name, setName] = useState<string | null>(null);
@@ -55,7 +63,30 @@ export default function OrganizationSetupEditPage() {
     }
   };
 
-  if (needsSetup || !currentOrganization || organizationId == null || organizationId <= 0) {
+  // Only an admin can change the organisation (B31): anyone else gets a short panel, never the form.
+  const pageState = organizationSettingsPageState({
+    organizationExists: !needsSetup && currentOrganization != null && organizationId != null && organizationId > 0,
+    organizationsLoading,
+    capabilitiesLoading: employeeAccess.isLoading,
+    capabilitiesError: employeeAccess.isError,
+    isAdmin: employeeAccess.capabilities.isAdmin,
+  });
+
+  if (pageState === "loading") {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-4">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (pageState === "not-available") {
+    return (
+      <OrganizationPageUnavailable heading={SETTINGS_NOT_AVAILABLE.heading} text={SETTINGS_NOT_AVAILABLE.text} />
+    );
+  }
+
+  if (pageState === "leave" || !currentOrganization || organizationId == null) {
     return null;
   }
 

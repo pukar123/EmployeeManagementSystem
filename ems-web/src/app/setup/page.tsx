@@ -4,12 +4,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { useEmployeeCapabilities } from "@/features/employees/hooks/useEmployeeCapabilities";
+import { OrganizationPageUnavailable } from "@/features/organizations/components/OrganizationPageUnavailable";
 import { useCreateOrganization } from "@/features/organizations/hooks";
 import { organizationKeys } from "@/features/organizations/services/query-keys";
 import { organizationService } from "@/features/organizations/services/organizationService";
+import { SETUP_NOT_AVAILABLE, setupPageState } from "@/features/organizations/utils/setupAccess";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { Button } from "@/shared/components/Button";
+import { Spinner } from "@/shared/components/Spinner";
 import {
   isAllowedLogoFile,
   LOGO_FILE_INVALID_MESSAGE,
@@ -25,7 +29,8 @@ const textareaClass =
 export default function SetupPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const { needsSetup } = useOrganizationContext();
+  const { needsSetup, isLoading: organizationsLoading } = useOrganizationContext();
+  const employeeAccess = useEmployeeCapabilities();
   const createMut = useCreateOrganization();
 
   const [name, setName] = useState("");
@@ -69,8 +74,29 @@ export default function SetupPage() {
     }
   };
 
-  if (!needsSetup) {
+  // Only an admin can create the organisation (B31): anyone else gets a short panel, never the form.
+  const pageState = setupPageState({
+    needsSetup,
+    organizationsLoading,
+    capabilitiesLoading: employeeAccess.isLoading,
+    capabilitiesError: employeeAccess.isError,
+    isAdmin: employeeAccess.capabilities.isAdmin,
+  });
+
+  if (pageState === "leave") {
     return null;
+  }
+
+  if (pageState === "loading") {
+    return (
+      <div className="flex min-h-[50vh] flex-col items-center justify-center gap-3 px-4">
+        <Spinner />
+      </div>
+    );
+  }
+
+  if (pageState === "not-available") {
+    return <OrganizationPageUnavailable heading={SETUP_NOT_AVAILABLE.heading} text={SETUP_NOT_AVAILABLE.text} />;
   }
 
   const previewSrc = logoPreview ?? null;

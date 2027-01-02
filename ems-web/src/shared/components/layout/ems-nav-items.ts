@@ -26,6 +26,14 @@ export const emsNavItemsSetup: readonly EmsNavItem[] = [
   { href: "/setup", label: "Create organization", icon: PlusCircle },
 ] as const;
 
+/**
+ * The setup-time routes for this user (B31): "Create organization" only for an admin, since only an admin
+ * can create the organisation. Pass a confirmed admin flag (false while loading or on error).
+ */
+export function setupNavItems(isAdmin: boolean): readonly EmsNavItem[] {
+  return isAdmin ? emsNavItemsSetup : emsNavItemsSetup.filter((item) => item.href !== "/setup");
+}
+
 /** Main app routes when organization exists (matches AppNav `mainLinks` + Organization). */
 export const emsNavItemsMain: readonly EmsNavItem[] = [
   { href: "/", label: "Home", icon: Home },
@@ -43,8 +51,8 @@ export const emsNavItemsMain: readonly EmsNavItem[] = [
   { href: "/organization/setup", label: "Organization", icon: Settings },
 ] as const;
 
-export function getEmsNavItems(needsSetup: boolean): readonly EmsNavItem[] {
-  return needsSetup ? emsNavItemsSetup : emsNavItemsMain;
+export function getEmsNavItems(needsSetup: boolean, isAdmin: boolean): readonly EmsNavItem[] {
+  return needsSetup ? setupNavItems(isAdmin) : emsNavItemsMain;
 }
 
 export function isNavActive(pathname: string, href: string): boolean {

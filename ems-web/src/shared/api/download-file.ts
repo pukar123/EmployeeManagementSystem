@@ -1,5 +1,10 @@
 import axios from "axios";
-import { emsHttpClient, getErrorMessage, type ApiErrorBody } from "@/shared/api/http-client";
+import {
+  emsHttpClient,
+  getErrorMessage,
+  messageForAxiosError,
+  type ApiErrorBody,
+} from "@/shared/api/http-client";
 
 export type DownloadedFile = {
   blob: Blob;
@@ -24,30 +29,33 @@ export function parseContentDispositionFileName(header: string | null | undefine
 async function readErrorMessage(error: unknown): Promise<string> {
   if (axios.isAxiosError(error) && error.response) {
     const data: unknown = error.response.data;
-    let text: string | null = null;
+    let serverMessage: string | null = null;
     if (typeof Blob !== "undefined" && data instanceof Blob) {
-      text = await data.text();
+      serverMessage = readJsonMessage(await data.text());
     } else if (typeof data === "string") {
-      text = data;
+      serverMessage = readJsonMessage(data);
     } else if (data && typeof data === "object" && "message" in data) {
       const m = (data as ApiErrorBody).message;
-      if (typeof m === "string" && m) return m;
+      if (typeof m === "string" && m.trim()) serverMessage = m;
     }
-
-    if (text) {
-      try {
-        const body = JSON.parse(text) as unknown;
-        if (body && typeof body === "object" && "message" in body) {
-          const m = (body as ApiErrorBody).message;
-          if (typeof m === "string" && m) return m;
-        }
-      } catch {
-        // Not JSON: fall through to the status message.
-      }
-    }
-    return `Download failed (${error.response.status})`;
+    // A text or HTML error page is never shown for a download: only a JSON `{ message }`, else the status text.
+    return messageForAxiosError(error, serverMessage);
   }
   return getErrorMessage(error);
+}
+
+function readJsonMessage(text: string): string | null {
+  if (!text) return null;
+  try {
+    const body = JSON.parse(text) as unknown;
+    if (body && typeof body === "object" && "message" in body) {
+      const m = (body as ApiErrorBody).message;
+      if (typeof m === "string" && m.trim()) return m;
+    }
+  } catch {
+    // Not JSON: no server message.
+  }
+  return null;
 }
 
 /**
