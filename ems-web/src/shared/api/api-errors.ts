@@ -169,6 +169,79 @@ export function rateLimitActionForUrl(url: string | undefined): RateLimitAction 
   return undefined;
 }
 
+/** Shown for a 403 that carries no user-facing `{ message }` (B31). */
+export const FORBIDDEN_MESSAGE = "You don't have permission to do this. Ask an administrator.";
+
+/** Shown for a 400 with no server message (for example a `ValidationProblem`). */
+export const BAD_REQUEST_MESSAGE = "Some details aren't right. Check them and try again.";
+
+/** Shown for a 404 with no server message. */
+export const NOT_FOUND_MESSAGE = "We couldn't find that. It may have been moved or deleted.";
+
+/** Shown for a 409 with no server message or text body. */
+export const CONFLICT_MESSAGE = "This was changed by someone else. Refresh the page and try again.";
+
+/** Shown for a 413 without a message (for example cut off by Kestrel or a proxy before EMS could answer). */
+export const FILE_TOO_LARGE_MESSAGE = "The file is too large to upload.";
+
+/** Shown for a 500 (or another 5xx) with no JSON message. A plain-text or HTML 5xx body is never shown. */
+export const SERVER_ERROR_MESSAGE = "Something went wrong on our side. Try again in a moment.";
+
+/** Shown for any other failure with no usable message (another 4xx, a timeout, a cancelled request). */
+export const GENERIC_ERROR_MESSAGE = "Something went wrong. Try again.";
+
+/** Developer hint for an HTML page where the API should have answered JSON. */
+export const HTML_INSTEAD_OF_JSON_MESSAGE =
+  "The API request returned an HTML page instead of JSON. Check that the frontend is pointing at EMS.API, not the Next.js web server.";
+
+function isHtml(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  return t.startsWith("<!doctype html") || t.startsWith("<html");
+}
+
+/**
+ * The user-facing text in an error body, or null when there is none to show.
+ * - A JSON object with a non-blank string `message` gives that message, for any status.
+ * - A text body is shown only for statuses that send plain text on purpose (400, 409 and other 4xx):
+ *   never for a 403, a 413 or a 5xx (a 5xx text body can be a stack trace). An HTML page gives the developer hint.
+ * ProblemDetails `title` and `detail` are never shown.
+ */
+export function serverMessageFromBody(status: number, body: unknown): string | null {
+  if (body && typeof body === "object" && "message" in body) {
+    const m = (body as ErrorBody).message;
+    return typeof m === "string" && m.trim().length > 0 ? m : null;
+  }
+  if (typeof body === "string" && body.trim().length > 0) {
+    if (status === 403 || status === 413 || status >= 500) return null;
+    return isHtml(body) ? HTML_INSTEAD_OF_JSON_MESSAGE : body;
+  }
+  return null;
+}
+
+/**
+ * One place for the text shown for a failed HTTP status (B31). `serverMessage` is the user-facing text from
+ * the body (see `serverMessageFromBody`), or null. Used by `getErrorMessage`, `postFormData` and `downloadApiFile`.
+ * Never returns raw transport text such as "Request failed with status code 403".
+ */
+export function messageForHttpStatus(status: number, serverMessage: string | null): string {
+  if (status === 401) return messageForAvailabilityKind("authentication_expired");
+  if (status === 429) return messageForRateLimit(null);
+
+  const message = serverMessage && serverMessage.trim().length > 0 ? serverMessage : null;
+  if (message) return message;
+
+  if (status === 400) return BAD_REQUEST_MESSAGE;
+  if (status === 403) return FORBIDDEN_MESSAGE;
+  if (status === 404) return NOT_FOUND_MESSAGE;
+  if (status === 409) return CONFLICT_MESSAGE;
+  if (status === 413) return FILE_TOO_LARGE_MESSAGE;
+  // Every request goes to the single EMS.API host, so a gateway failure is "EMS unavailable" as in classifyApiError.
+  if (status === 502 || status === 504) return messageForAvailabilityKind("ems_unavailable");
+  if (status === 503) return messageForAvailabilityKind("identity_operation_pending");
+  if (status >= 500) return SERVER_ERROR_MESSAGE;
+  return GENERIC_ERROR_MESSAGE;
+}
+
 /** The self-service hint shown under a refused sign-in (B13). The same for every email: it never says "locked". */
 export const passwordResetHint = {
   lead: "Forgotten your password?",

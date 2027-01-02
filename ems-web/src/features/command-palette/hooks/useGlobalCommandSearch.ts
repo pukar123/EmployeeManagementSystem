@@ -4,9 +4,10 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { getErrorMessage } from "@/shared/api/http-client";
 import { useDebouncedValue } from "@/shared/hooks/useDebouncedValue";
-import { emsNavItemsSetup } from "@/shared/components/layout/ems-nav-items";
+import { setupNavItems } from "@/shared/components/layout/ems-nav-items";
 import { useNavigationMenus } from "@/features/navigation/hooks/useNavigationMenus";
 import { useEmployeeCapabilities } from "@/features/employees/hooks/useEmployeeCapabilities";
+import { isConfirmedAdmin } from "@/features/organizations/utils/setupAccess";
 import { useOrganizationContext } from "@/providers/OrganizationProvider";
 
 import { searchCommandPaletteEntities } from "../services/commandPaletteSearchService";
@@ -33,18 +34,19 @@ const GROUP_ORDER: CommandPaletteGroup[] = [
 export function useGlobalCommandSearch(query: string, enabled: boolean) {
   const debouncedQuery = useDebouncedValue(query, 300);
   const { organizationId, needsSetup } = useOrganizationContext();
-  const { capabilities } = useEmployeeCapabilities();
+  const { capabilities, isLoading: capabilitiesLoading, isError: capabilitiesError } = useEmployeeCapabilities();
+  const isAdmin = isConfirmedAdmin({ capabilitiesLoading, capabilitiesError, isAdmin: capabilities.isAdmin });
   const navQuery = useNavigationMenus(!needsSetup && enabled);
 
   const flatMenus = useMemo(() => {
     if (needsSetup) {
-      return flattenStaticNavItems(emsNavItemsSetup);
+      return flattenStaticNavItems(setupNavItems(isAdmin));
     }
     if (navQuery.data) {
       return flattenNavigationMenus(navQuery.data);
     }
     return [];
-  }, [needsSetup, navQuery.data]);
+  }, [isAdmin, needsSetup, navQuery.data]);
 
   const allowedRoutes = useMemo(() => buildAllowedRoutes(flatMenus), [flatMenus]);
 

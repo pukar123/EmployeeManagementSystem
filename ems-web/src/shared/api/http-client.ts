@@ -4,10 +4,13 @@ import { clearAuth, getAccessToken, getRefreshToken, saveAuthResponse } from "@/
 import {
   type ApiAvailabilityKind,
   classifyApiError,
+  GENERIC_ERROR_MESSAGE,
   getRetryAfterSeconds,
   messageForAvailabilityKind,
+  messageForHttpStatus,
   messageForRateLimit,
   rateLimitActionForUrl,
+  serverMessageFromBody,
 } from "@/shared/api/api-errors";
 
 /** Prefer IPv4 loopback so Windows does not resolve `localhost` to `::1` while Kestrel listens on IPv4 only. */
@@ -175,8 +178,11 @@ attachAuthInterceptors(userManagementHttpClient);
 
 export type ApiErrorBody = { message?: string; title?: string; code?: string };
 
-/** Shown for a 413 without a message (for example cut off by Kestrel or a proxy before EMS could answer). */
-export const FILE_TOO_LARGE_MESSAGE = "The file is too large to upload.";
+/** Re-exported so existing imports from the HTTP client keep working; the wording lives in `api-errors.ts`. */
+export { FILE_TOO_LARGE_MESSAGE } from "@/shared/api/api-errors";
+
+/** Longest plain-text error body `postFormData` will show (a longer one is a page, not a message). */
+const MAX_TEXT_MESSAGE_LENGTH = 500;
 
 /** POST multipart to EMS.API (e.g. file upload). Avoids axios default JSON Content-Type on FormData. */
 export async function postFormData<T>(urlPath: string, formData: FormData): Promise<T> {
@@ -190,25 +196,13 @@ export async function postFormData<T>(urlPath: string, formData: FormData): Prom
   const res = await fetch(`${base}${path}`, { method: "POST", body: formData, headers });
   if (!res.ok) {
     const text = await res.text();
-    let message = `Request failed (${res.status})`;
-    let hasServerMessage = false;
+    let body: unknown = text.length < MAX_TEXT_MESSAGE_LENGTH ? text : "";
     try {
-      const body = JSON.parse(text) as unknown;
-      if (body && typeof body === "object" && body !== null && "message" in body) {
-        const m = (body as ApiErrorBody).message;
-        if (typeof m === "string" && m.length > 0) {
-          message = m;
-          hasServerMessage = true;
-        }
-      }
+      body = JSON.parse(text) as unknown;
     } catch {
-      if (text.length > 0 && text.length < 500 && res.status !== 413) {
-        message = text;
-        hasServerMessage = true;
-      }
+      // Not JSON: keep the (short) text body.
     }
-    if (res.status === 413 && !hasServerMessage) message = FILE_TOO_LARGE_MESSAGE;
-    throw new Error(message);
+    throw new Error(messageForHttpStatus(res.status, serverMessageFromBody(res.status, body)));
   }
   return res.json() as Promise<T>;
 }
@@ -238,34 +232,31 @@ export function getApiAvailabilityKind(error: unknown): ApiAvailabilityKind {
   return classifyApiError(error, resolveErrorSource(error));
 }
 
-export function getErrorMessage(error: unknown): string {
+/**
+ * The text to show for a failed axios request. `serverMessage` is the user-facing text already read from the body
+ * (null when there is none). Rate limits, identity-pending codes, 401 and availability failures come first, then the
+ * status table in `messageForHttpStatus`. A request with no response that is not a network failure (a timeout or a
+ * cancelled request) gets the general text, never axios's own wording.
+ */
+export function messageForAxiosError(error: AxiosError<unknown>, serverMessage: string | null): string {
   const kind = getApiAvailabilityKind(error);
   if (kind === "rate_limited") {
-    const url = axios.isAxiosError(error) ? error.config?.url : undefined;
-    return messageForRateLimit(getRetryAfterSeconds(error), rateLimitActionForUrl(url));
+    return messageForRateLimit(getRetryAfterSeconds(error), rateLimitActionForUrl(error.config?.url));
   }
   if (kind !== "unknown") {
     return messageForAvailabilityKind(kind);
   }
+  const status = error.response?.status;
+  if (status === undefined) return GENERIC_ERROR_MESSAGE;
+  return messageForHttpStatus(status, serverMessage);
+}
 
+export function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
     const ax = error as AxiosError<unknown>;
-    const data = ax.response?.data;
-    // A 413 without a JSON message (empty, or a plain text/HTML page from a proxy) gets the friendly text.
-    if (ax.response?.status === 413 && typeof data === "string") return FILE_TOO_LARGE_MESSAGE;
-    if (typeof data === "string" && data.length > 0) {
-      const trimmed = data.trim().toLowerCase();
-      if (trimmed.startsWith("<!doctype html") || trimmed.startsWith("<html")) {
-        return "The API request returned an HTML page instead of JSON. Check that the frontend is pointing at EMS.API, not the Next.js web server.";
-      }
-      return data;
-    }
-    if (data && typeof data === "object" && data !== null && "message" in data) {
-      const m = (data as ApiErrorBody).message;
-      if (typeof m === "string" && (m.length > 0 || ax.response?.status !== 413)) return m;
-    }
-    if (ax.response?.status === 413) return FILE_TOO_LARGE_MESSAGE;
-    return ax.message || "Request failed";
+    const status = ax.response?.status;
+    const serverMessage = status === undefined ? null : serverMessageFromBody(status, ax.response?.data);
+    return messageForAxiosError(ax, serverMessage);
   }
   if (error instanceof Error) return error.message;
   return "Something went wrong";

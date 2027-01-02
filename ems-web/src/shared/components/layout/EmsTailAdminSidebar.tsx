@@ -15,6 +15,8 @@ import { Button } from "@/shared/components/Button";
 import { cn } from "@/lib/utils";
 import { resolveOrganizationLogoUrl } from "@/shared/utils/organization-logo-url";
 import { getNavIcon } from "./nav-icon-map";
+import { useEmployeeCapabilities } from "@/features/employees/hooks/useEmployeeCapabilities";
+import { isConfirmedAdmin } from "@/features/organizations/utils/setupAccess";
 import { getEmsNavItems, isNavActive, type EmsNavItem } from "./ems-nav-items";
 import { ChevronDownIcon } from "@/icons/index";
 
@@ -282,7 +284,15 @@ export function EmsTailAdminSidebar() {
   const logoSrc = resolveOrganizationLogoUrl(currentOrganization?.logoRelativePath);
   const navQuery = useNavigationMenus(!needsSetup);
 
-  const staticItems = getEmsNavItems(needsSetup);
+  const employeeAccess = useEmployeeCapabilities();
+  const staticItems = getEmsNavItems(
+    needsSetup,
+    isConfirmedAdmin({
+      capabilitiesLoading: employeeAccess.isLoading,
+      capabilitiesError: employeeAccess.isError,
+      isAdmin: employeeAccess.capabilities.isAdmin,
+    }),
+  );
 
   const retryNav = () => {
     void queryClient.invalidateQueries({ queryKey: ["navigation", "menus"] });
