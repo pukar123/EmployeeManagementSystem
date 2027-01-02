@@ -450,3 +450,19 @@
   - Strongly suggest moving B49 (protect admins) up the roadmap.
   - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
   - Still open: install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step and the B28 pre-release check before deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
+
+## 2027-01-03 — B31 Friendly "not allowed" messages and a safe setup page
+- Outcome: Done (1 build round)
+- What changed:
+  - When EMS refuses something, the website now says "You don't have permission to do this. Ask an administrator." instead of "Request failed with status code 403". If EMS gives a specific reason (for example a leave approval rule), that plain reason shows instead.
+  - Other errors get plain wording too (session expired, not found, already changed by someone else, file too large, too many attempts, something went wrong), and uploads and downloads use the same messages. Technical error details can no longer reach the screen.
+  - Both setup pages (first-time setup and organisation setup) are for admins only: anyone else sees "not available", and the setup links are hidden from them.
+  - Website only; the server already refused these correctly.
+- Risk: Low (auto)
+- Tests: all six GitHub checks green first time; 241 website tests including 25 new ones.
+- Reviewer: approved; small polish notes added to B46.
+- PR: see the B31 pull request into development
+- Needs the CEO:
+  - Strongly suggest moving B49 (protect admins) up the roadmap.
+  - Still important: in GitHub Settings → General change the default branch to `development`, then turn on Dependabot alerts and security updates in Settings → Code security.
+  - Still open: confirm Administrator = full admin (B30), install the .NET 10 SDK and Node 24 (then `dotnet tool restore`), delete the probe/* branches, run the B17 starting-records step and the B28 pre-release check before deploying, change the old passwords and keys from B14, add README screenshots, pause the old "EMS daily build" scheduled task.
